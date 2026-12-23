@@ -17,11 +17,11 @@ const SCOPES = {
 };
 const ITEMS = {
   '5.56': { name: '5.56mm 탄약', n: 30 }, '7.62': { name: '7.62mm 탄약', n: 20 }, '.45': { name: '.45 구경 탄약', n: 25 },
-  bandage: { name: '붕대', n: 3 }, kit: { name: '구급상자', n: 1 }, drink: { name: '에너지 드링크', n: 1 }, nade: { name: '수류탄', n: 1 },
+  bandage: { name: '붕대', n: 3 }, kit: { name: '구급상자', n: 1 }, medkit: { name: '의료용 키트', n: 1 }, drink: { name: '에너지 드링크', n: 1 }, nade: { name: '수류탄', n: 1 },
   helm1: { name: '헬멧 (1레벨)' }, helm2: { name: '헬멧 (2레벨)' }, helm3: { name: '헬멧 (3레벨)' }, vest1: { name: '방탄조끼 (1레벨)' }, vest2: { name: '방탄조끼 (2레벨)' }, vest3: { name: '방탄조끼 (3레벨)' }
 };
 const ARMOR = [0, .3, .4, .55];
-const LOOT = [['5.56', 14], ['7.62', 26], ['.45', 6], ['bandage', 12], ['kit', 6], ['drink', 8], ['nade', 6], ['helm1', 5], ['helm2', 4], ['vest1', 5], ['vest2', 4], ['dot', 5], ['holo', 4], ['x2', 4], ['x4', 4], ['x6', 3], ['m416', 5], ['akm', 5], ['ump45', 4], ['kar98', 3], ['helm3', 1], ['vest3', 1], ['x8', 1]];
+const LOOT = [['5.56', 14], ['7.62', 26], ['.45', 6], ['bandage', 12], ['kit', 6], ['medkit', 1], ['drink', 8], ['nade', 6], ['helm1', 5], ['helm2', 4], ['vest1', 5], ['vest2', 4], ['dot', 5], ['holo', 4], ['x2', 4], ['x4', 4], ['x6', 3], ['m416', 5], ['akm', 5], ['ump45', 4], ['kar98', 3], ['helm3', 1], ['vest3', 1], ['x8', 1]];
 
 const CHAPTERS = [
   {

@@ -62,11 +62,11 @@ button.q{background:#e8e6dfe6}button.q:hover{background:#fff}button:disabled{opa
 #touch button{position:absolute;pointer-events:auto;border-radius:50%;width:54px;height:54px;min-height:0;padding:0;font-size:13px;background:#0b0f1180;border:1px solid #fff6;color:#fff;touch-action:none}
 #touch button.on{background:var(--gold);color:var(--ink)}
 #touch #tf{width:78px;height:78px;right:26px;bottom:74px;font-size:16px;background:#d0392bb0}
-#ta{right:114px;bottom:96px}#tb{right:112px;bottom:160px}#tr{right:112px;bottom:32px}#tj{right:20px;bottom:166px}#tc{right:50px;bottom:12px}#touch #tz{right:172px;bottom:14px}#th{right:176px;bottom:128px}#tg{right:174px;bottom:70px}#tw{right:54px;bottom:226px}#tbag{left:18px;bottom:196px}
+#ta{right:114px;bottom:96px}#tb{right:112px;bottom:160px}#tr{right:112px;bottom:32px}#tj{right:20px;bottom:166px}#tc{right:50px;bottom:12px}#touch #tz{right:172px;bottom:14px}#th{right:176px;bottom:128px}#tg{right:174px;bottom:70px}#tw{right:54px;bottom:226px}#tm{right:118px;bottom:226px}#tbag{left:18px;bottom:196px}
 #touch #tp{right:auto;left:56%;top:56%;width:auto;border-radius:3px;height:44px;padding:0 16px;font-size:14px;background:#0b0f11c0}
 #stick{position:absolute;left:28px;bottom:46px;width:124px;height:124px;border-radius:50%;background:#0b0f1144;border:1px solid #fff7}#stick i{position:absolute;left:37px;top:37px;width:48px;height:48px;border-radius:50%;background:#fffb}
 .touch .kb{display:none}body:not(.touch) .tc{display:none}
 .touch #mini{right:auto;left:14px;top:72px;bottom:auto;width:108px}.touch #mm{width:108px;height:108px}.touch #zone{bottom:auto;top:110px;right:auto;left:0;white-space:nowrap}
 .touch #bottom{width:min(260px,30vw);bottom:10px}.touch #hp{height:12px}.touch #ammo{font-size:22px}.touch #gear,.touch #wep,.touch #prompt{display:none}.touch #obj{font-size:14px;max-width:38vw;left:14px}
 @media(max-width:700px){#wep{bottom:206px;right:14px}#comp{width:220px;top:58px}#feed{font-size:13px}.touch #mini{top:100px}.touch #obj{max-width:50vw}}
-@media(max-height:460px){#title h1{font-size:44px}.keys{margin-top:8px}.scr{padding-block:14px}#tbag{bottom:178px;left:150px}#touch #tw{bottom:auto;top:60px}.in p{font-size:16px;line-height:1.55;margin-bottom:6px}.in h2{margin-bottom:10px}}
+@media(max-height:460px){#title h1{font-size:44px}.keys{margin-top:8px}.scr{padding-block:14px}#tbag{bottom:178px;left:150px}#touch #tw,#touch #tm{bottom:auto;top:60px}.in p{font-size:16px;line-height:1.55;margin-bottom:6px}.in h2{margin-bottom:10px}}

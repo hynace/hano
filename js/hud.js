@@ -18,10 +18,10 @@ const Hud = {
     for (const m of marks) { let a = X(m.x), b = Y(m.z); if (!full) { a = clamp(a, 12, S - 12); b = clamp(b, 12, S - 12); } x.fillStyle = m.c; x.save(); x.translate(a, b); x.rotate(m.d ? .785 : 0); x.fillRect(-7, -7, 14, 14); x.restore(); }
     x.save(); x.translate(X(P.p.x), Y(P.p.z)); x.rotate(-P.yaw); x.fillStyle = '#ffd21f'; x.strokeStyle = '#000'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -15); x.lineTo(10, 11); x.lineTo(0, 5); x.lineTo(-10, 11); x.closePath(); x.fill(); x.stroke(); x.restore();
   },
-  reticle(id, rear) {
+  reticle(id, rear, mag, zero) {
     const L = (a, b, c, d, w = .5) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke-width="${w}"/>`; let h = ''; if (id === 'x4') { h = L(-95, 0, -9, 0) + L(9, 0, 95, 0) + L(0, 9, 0, 60) + '<path d="M0 0L-4 7M0 0L4 7" stroke="#e02a18" stroke-width="1.1" fill="none"/>'; for (let i = 1; i < 5; i++) h += L(-7 + i, 9 + i * 9, 7 - i, 9 + i * 9); }
     else { h = L(-95, 0, -30, 0, 1.8) + L(30, 0, 95, 0, 1.8) + L(0, 30, 0, 95, 1.8) + L(-30, 0, 30, 0, .35) + L(0, -95, 0, 30, .35); for (let i = 1; i < 6; i++) h += L(-1.8, i * 5, 1.8, i * 5, .4) + L(i * 5, -1.5, i * 5, 1.5, .4) + L(-i * 5, -1.5, -i * 5, 1.5, .4); h += '<circle r=".7" fill="#e02a18" stroke="none"/>'; }
-    $('ret').innerHTML = h + `<text x="0" y="86" font-size="4.6" text-anchor="middle" stroke="none" fill="#222" font-family="sans-serif">${rear ? '뒤 스코프 · ' : ''}${SCOPES[id].name}</text>`;
+    $('ret').innerHTML = h + `<text x="0" y="86" font-size="4.6" text-anchor="middle" stroke="none" fill="#222" font-family="sans-serif">${rear ? '뒤 스코프 · ' : ''}${mag === SCOPES[id].mag ? SCOPES[id].name : mag + '배율'} · 영점 ${zero}m</text>`;
   },
   project(cam, p, el, up, keep) { const v = this._v.copy(p); v.y += up; const dz = v.clone().applyMatrix4(cam.matrixWorldInverse).z; v.project(cam); let x = v.x, y = v.y; if (dz > -.1) { if (!keep) { el.style.display = 'none'; return; } x = x > 0 ? -1 : 1; y = 0; } if (keep) { x = clamp(x, -.86, .86); y = clamp(y, -.4, .72); } el.style.display = ''; el.style.transform = `translate(${(x * .5 + .5) * innerWidth}px,${(-y * .5 + .5) * innerHeight}px) translate(-50%,-100%)`; }
 };
