@@ -1,10 +1,10 @@
-//! 맵 그리기: 땅, 바다, 하늘, 집, 숲, 풀, 총 모델
-use crate::world::*;
+//! 맵 그리기: 텍스처 읽기, 땅, 바다, 하늘, 집, 숲, 풀
+use crate::{Ev, body::Body, data::Chapter, game::Game, world::*};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
-    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    light::{CascadeShadowConfigBuilder, NotShadowCaster},
+    image::{CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ImageType},
+    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, GeneratedEnvironmentMapLight, NotShadowCaster, Skybox},
     mesh::{Indices, PrimitiveTopology},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
@@ -12,7 +12,10 @@ use bevy::{
     shader::ShaderRef,
 };
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, mpsc},
+};
 
 pub fn root_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("CARGO_MANIFEST_DIR") {
@@ -39,101 +42,162 @@ pub struct GroundExt {
     dirt: Handle<Image>,
     #[texture(105)]
     norm: Handle<Image>,
+    #[uniform(106)]
+    tint: Vec4,
 }
 impl MaterialExtension for GroundExt {
     fn fragment_shader() -> ShaderRef {
         "shaders/ground.wesl".into()
     }
 }
+/// 몸 가장자리를 밝혀서 풀숲이나 숲을 등져도 사람이 보이게 한다
+pub type RimMat = ExtendedMaterial<StandardMaterial, RimExt>;
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct RimExt {
+    #[uniform(100)]
+    pub rim: Vec4,
+}
+impl MaterialExtension for RimExt {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/rim.wesl".into()
+    }
+}
 
-/// 밉맵을 직접 만들 텍스처(값: 노멀맵인지)와 손대지 않을 텍스처
-#[derive(Resource, Default)]
+/// 직접 읽는 텍스처. 밉맵과 반복 설정까지 끝낸 뒤에 넘기므로, 재질이 덜 된 그림을 붙잡는 일이 없다
+#[derive(Resource)]
 pub struct Tex {
-    pub h: HashMap<String, Handle<Image>>,
-    linear: HashSet<AssetId<Image>>,
-    raw: HashSet<AssetId<Image>>,
+    h: HashMap<String, Handle<Image>>,
+    rx: Mutex<mpsc::Receiver<(String, Image)>>,
+    left: usize,
+}
+const TEX: [&str; 29] = [
+    "bark.jpg", "bark_n.jpg", "brick.jpg", "brick_n.jpg", "conc.jpg", "conc_n.jpg", "dirt.jpg", "dry.jpg", "green.jpg", "green_n.jpg", "iron.jpg", "iron_n.jpg", "plaster.jpg", "plaster_n.jpg", "sand.jpg", "tile.jpg", "tile_n.jpg", "wood.jpg", "wood_n.jpg", "fir.png", "leaf.png",
+    "grass.png", "wave_n.png", "puff.png", "flash.png", "sky1.png", "sky2.png", "sky3.png", "sky4.png",
+];
+fn load_one(file: &str) -> Image {
+    let (n, ext) = file.split_once('.').unwrap();
+    let ui = matches!(n, "x4" | "x6");
+    let sky = n.starts_with("sky");
+    let usage = RenderAssetUsages::default();
+    let mut im = Image::from_buffer(&read(&format!("tex/{file}")), ImageType::Extension(ext), CompressedImageFormats::NONE, !n.ends_with("_n"), ImageSampler::linear(), usage).unwrap_or_else(|e| panic!("{file}: {e}"));
+    if sky {
+        // 세로로 이어 붙인 6면 그림을 큐브맵으로 바꾼다
+        im.reinterpret_stacked_2d_as_array(6).expect("sky");
+        im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
+        im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    } else if !ui {
+        mips(&mut im, matches!(n, "fir" | "leaf" | "grass"));
+        im.sampler = repeat();
+    }
+    im
+}
+fn repeat() -> ImageSampler {
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: if crate::selftest::cheap() { 1 } else { 8 },
+        ..default()
+    })
 }
 impl Tex {
-    /// 텍스처를 다 읽었는지. 못 읽은 파일은 기다리지 않는다
-    pub fn ready(&self, a: &AssetServer) -> bool {
-        self.h.values().all(|h| a.is_loaded(h.id()) || a.load_state(h.id()).is_failed())
+    pub fn load(images: &Assets<Image>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let all: Vec<&'static str> = TEX.into_iter().chain(["x4.png", "x6.png"]).collect();
+        let h = all.iter().map(|f| (f.split('.').next().unwrap().to_string(), images.reserve_handle())).collect();
+        for k in 0..4 {
+            let (tx, mine) = (tx.clone(), all.iter().copied().skip(k).step_by(4).collect::<Vec<_>>());
+            std::thread::spawn(move || {
+                for f in mine {
+                    let _ = tx.send((f.split('.').next().unwrap().to_string(), load_one(f)));
+                }
+            });
+        }
+        Tex { h, rx: Mutex::new(rx), left: all.len() }
     }
-    pub fn get(&mut self, a: &AssetServer, n: &str) -> Handle<Image> {
-        if let Some(h) = self.h.get(n) {
-            return h.clone();
-        }
-        let ext = if matches!(n, "fir" | "leaf" | "grass" | "sky1" | "wave_n" | "scope4" | "map1" | "puff" | "flash") { "png" } else { "jpg" };
-        let h: Handle<Image> = a.load(format!("tex/{n}.{ext}"));
-        if n.ends_with("_n") {
-            self.linear.insert(h.id());
-        }
-        if matches!(n, "sky1" | "scope4" | "map1") {
-            self.raw.insert(h.id());
-        }
-        self.h.insert(n.into(), h.clone());
-        h
+    pub fn ready(&self) -> bool {
+        self.left == 0
+    }
+    pub fn get(&self, n: &str) -> Handle<Image> {
+        self.h[n].clone()
+    }
+}
+pub fn textures(mut tex: ResMut<Tex>, mut images: ResMut<Assets<Image>>) {
+    let got: Vec<_> = tex.rx.lock().unwrap().try_iter().collect();
+    for (n, im) in got {
+        let _ = images.insert(&tex.h[&n], im);
+        tex.left -= 1;
     }
 }
 
-/// Bevy는 JPG, PNG의 밉맵을 만들어 주지 않아서 멀리 있는 땅이 지글거린다. 읽자마자 직접 만든다.
-pub fn mipmaps(mut ev: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>, tex: Res<Tex>) {
+/// Bevy는 JPG, PNG의 밉맵을 만들어 주지 않아서 멀리 있는 땅이 지글거린다. 직접 만든다. cut은 잎처럼 뚫린 그림
+fn mips(im: &mut Image, cut: bool) -> bool {
+    let d = &im.texture_descriptor;
+    let (w, h) = (d.size.width as usize, d.size.height as usize);
+    let fmt = d.format;
+    if d.mip_level_count != 1 || d.size.depth_or_array_layers != 1 || w < 8 || h < 8 || !matches!(fmt, TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb) {
+        return false;
+    }
+    let Some(src) = im.data.clone() else { return false };
+    if src.len() != w * h * 4 {
+        return false;
+    }
+    let (mut out, mut prev, mut pw, mut ph, mut n) = (src.clone(), src, w, h, 1);
+    while pw > 1 || ph > 1 {
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let mut cur = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            for x in 0..nw {
+                let (x0, y0) = (x * 2, y * 2);
+                let (x1, y1) = ((x0 + 1).min(pw - 1), (y0 + 1).min(ph - 1));
+                let q = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(a, b)| (b * pw + a) * 4);
+                let o = (y * nw + x) * 4;
+                let al: u32 = q.iter().map(|&i| prev[i + 3] as u32).sum();
+                for c in 0..3 {
+                    // 투명한 칸의 색은 섞지 않는다
+                    cur[o + c] = if al == 0 { ((q.iter().map(|&i| prev[i + c] as u32).sum::<u32>()) / 4) as u8 } else { (q.iter().map(|&i| prev[i + c] as u32 * prev[i + 3] as u32).sum::<u32>() / al) as u8 };
+                }
+                // 잎이 멀어질수록 얇아지지 않게 알파를 조금 키운다
+                cur[o + 3] = if cut { (al as f32 / 4.0 * 1.14).min(255.0) as u8 } else { (al / 4) as u8 };
+            }
+        }
+        out.extend_from_slice(&cur);
+        prev = cur;
+        (pw, ph) = (nw, nh);
+        n += 1;
+    }
+    im.data = Some(out);
+    im.texture_descriptor.mip_level_count = n;
+    true
+}
+/// 모델 파일에 든 텍스처는 읽힌 다음에 밉맵을 붙인다. 이미 준비된 재질은 옛 그림을 쥐고 있으니 다시 준비시킨다
+pub fn mipmaps(mut ev: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>, tex: Res<Tex>, own: Res<Own>, mut mats: ResMut<Assets<StandardMaterial>>, mut again: Local<u8>) {
     for e in ev.read() {
         let AssetEvent::Added { id } = e else { continue };
-        if tex.raw.contains(id) {
+        if own.0.contains(id) || tex.h.values().any(|h| h.id() == *id) {
             continue;
         }
-        let Some(mut im) = images.get_mut(*id) else { continue };
-        let d = &im.texture_descriptor;
-        let (w, h) = (d.size.width as usize, d.size.height as usize);
-        let fmt = d.format;
-        if d.mip_level_count != 1 || d.size.depth_or_array_layers != 1 || w < 8 || h < 8 || !matches!(fmt, TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb) {
-            continue;
+        if let Some(mut im) = images.get_mut(*id)
+            && mips(&mut im, false)
+        {
+            im.sampler = repeat();
+            *again = 2;
         }
-        let Some(src) = im.data.clone() else { continue };
-        if src.len() != w * h * 4 {
-            continue;
-        }
-        let cut = tex.h.iter().any(|(n, q)| q.id() == *id && matches!(n.as_str(), "fir" | "leaf" | "grass"));
-        let (mut out, mut prev, mut pw, mut ph, mut n) = (src.clone(), src, w, h, 1);
-        while pw > 1 || ph > 1 {
-            let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
-            let mut cur = vec![0u8; nw * nh * 4];
-            for y in 0..nh {
-                for x in 0..nw {
-                    let (x0, y0) = (x * 2, y * 2);
-                    let (x1, y1) = ((x0 + 1).min(pw - 1), (y0 + 1).min(ph - 1));
-                    let q = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(a, b)| (b * pw + a) * 4);
-                    let o = (y * nw + x) * 4;
-                    let al: u32 = q.iter().map(|&i| prev[i + 3] as u32).sum();
-                    for c in 0..3 {
-                        // 투명한 칸의 색은 섞지 않는다
-                        cur[o + c] = if al == 0 { ((q.iter().map(|&i| prev[i + c] as u32).sum::<u32>()) / 4) as u8 } else { (q.iter().map(|&i| prev[i + c] as u32 * prev[i + 3] as u32).sum::<u32>() / al) as u8 };
-                    }
-                    // 잎이 멀어질수록 얇아지지 않게 알파를 조금 키운다
-                    cur[o + 3] = if cut { (al as f32 / 4.0 * 1.14).min(255.0) as u8 } else { (al / 4) as u8 };
-                }
+    }
+    if *again > 0 {
+        *again -= 1;
+        for id in mats.ids().collect::<Vec<_>>() {
+            if let Some(mut m) = mats.get_mut(id) {
+                std::ops::DerefMut::deref_mut(&mut m);
             }
-            out.extend_from_slice(&cur);
-            prev = cur;
-            (pw, ph) = (nw, nh);
-            n += 1;
         }
-        im.data = Some(out);
-        im.texture_descriptor.mip_level_count = n;
-        if tex.linear.contains(id) {
-            im.texture_descriptor.format = TextureFormat::Rgba8Unorm;
-        }
-        im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-            address_mode_u: ImageAddressMode::Repeat,
-            address_mode_v: ImageAddressMode::Repeat,
-            mag_filter: ImageFilterMode::Linear,
-            min_filter: ImageFilterMode::Linear,
-            mipmap_filter: ImageFilterMode::Linear,
-            anisotropy_clamp: if crate::selftest::cheap() { 1 } else { 8 },
-            ..default()
-        });
     }
 }
+/// 게임이 직접 만든 그림(지도, 표시). 밉맵을 붙이지 않는다
+#[derive(Resource, Default)]
+pub struct Own(pub Vec<AssetId<Image>>);
 
 pub fn mesh(g: &Geo, b: &Blob, tangents: bool) -> Mesh {
     let v3 = |s| b.f(s).chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<[f32; 3]>>();
@@ -152,6 +216,9 @@ pub fn mesh(g: &Geo, b: &Blob, tangents: bool) -> Mesh {
     m
 }
 
+pub fn hex(h: u32) -> Color {
+    Color::srgb_u8((h >> 16) as u8, (h >> 8) as u8, h as u8)
+}
 fn raw(hex: u32) -> Color {
     let c = |s: u32| ((hex >> s) & 255) as f32 / 255.0;
     Color::linear_rgb(c(16), c(8), c(0))
@@ -161,143 +228,51 @@ fn raw(hex: u32) -> Color {
 pub struct Rock;
 #[derive(Component)]
 pub struct Sun;
+/// 장이 바뀌면 치우는 것
+#[derive(Component)]
+pub struct Stage;
+#[derive(Component)]
+pub struct Boat;
+#[derive(Component)]
+pub struct Wall;
+/// 장마다 다시 쓰는 재질과 모양
 #[derive(Resource)]
-pub struct Sea(pub Handle<StandardMaterial>);
-#[derive(Resource)]
-pub struct SkyMap(pub Handle<Image>, pub bool);
-#[derive(Resource)]
-pub struct Grass {
-    mat: Handle<StandardMaterial>,
+pub struct Kit {
+    mats: HashMap<&'static str, Handle<StandardMaterial>>,
+    geos: HashMap<String, Handle<Mesh>>,
+    boat: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    pub plane: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    pub chute: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    sea: Handle<StandardMaterial>,
+    door: (Handle<Mesh>, Handle<Mesh>, Handle<StandardMaterial>),
+    /// 모델을 다시 읽지 않게 붙잡아 둔다
+    pub keep: Vec<Handle<WorldAsset>>,
+    pub map: Handle<Image>,
     cells: HashMap<(i32, i32), Option<Entity>>,
+    sky: &'static str,
+    frames: u32,
+}
+#[derive(Deserialize)]
+struct Thing {
+    c: [f32; 5],
+    col: Option<Span>,
+    #[serde(flatten)]
+    g: Geo,
+}
+#[derive(Deserialize)]
+struct Things {
+    geos: HashMap<String, Geo>,
+    things: HashMap<String, Vec<Thing>>,
+    lines: Span,
+}
+pub fn model(a: &AssetServer, n: &str) -> Handle<WorldAsset> {
+    a.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{n}.glb")))
 }
 
-#[derive(Deserialize)]
-struct Part {
-    m: String,
-    p: Span,
-    n: Span,
-}
-#[derive(Deserialize)]
-struct GunFile {
-    mats: HashMap<String, [f32; 5]>,
-    mutant: MutantFile,
-    scopes: HashMap<String, ScopeFile>,
-}
-#[derive(Deserialize)]
-struct MutantFile {
-    parts: Vec<Part>,
-    r: Vec<[f32; 3]>,
-    l: Vec<[f32; 3]>,
-    mz: [f32; 3],
-    mount: Vec<[f32; 3]>,
-}
-#[derive(Deserialize)]
-struct ScopeFile {
-    parts: Vec<Part>,
-    y: f32,
-    eye: f32,
-}
-pub type Parts = Vec<(Handle<Mesh>, Handle<StandardMaterial>)>;
-/// 두 방아쇠 뮤턴트. sight는 총 기준 조준경 중심, eye는 눈까지 거리
-#[derive(Resource)]
-pub struct Mutant {
-    pub parts: Parts,
-    pub scopes: [(Parts, Transform); 2],
-    pub sight: [Vec3; 2],
-    pub eye: [f32; 2],
-    pub muzzle: Vec3,
-    pub grip: crate::body::Grip,
-}
-impl Mutant {
-    pub fn spawn(&self, c: &mut Commands, cast: bool) -> Entity {
-        let add = |p: &mut ChildSpawnerCommands, parts: &Parts| {
-            for (m, t) in parts {
-                let mut e = p.spawn((Mesh3d(m.clone()), MeshMaterial3d(t.clone())));
-                if !cast {
-                    e.insert((NotShadowCaster, NoFrustumCulling));
-                }
-            }
-        };
-        c.spawn((Transform::default(), Visibility::Hidden))
-            .with_children(|p| {
-                add(p, &self.parts);
-                for (parts, t) in &self.scopes {
-                    p.spawn((*t, Visibility::default())).with_children(|p| add(p, parts));
-                }
-            })
-            .id()
-    }
-}
-
-pub fn load_guns(meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) -> Mutant {
-    let f: GunFile = serde_json::from_slice(&read("world/guns.json")).unwrap();
-    let b = Blob(read("world/guns.bin"));
-    let ms: HashMap<String, Handle<StandardMaterial>> = f
-        .mats
-        .iter()
-        .map(|(k, c)| (k.clone(), mats.add(StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), perceptual_roughness: c[3], metallic: c[4] * 0.7, cull_mode: None, double_sided: true, ..default() })))
-        .collect();
-    let mut parts = |v: &Vec<Part>| -> Parts { v.iter().map(|p| (meshes.add(mesh(&Geo { m: String::new(), p: p.p, n: p.n, u: None, i: None }, &b, false)), ms[&p.m].clone())).collect() };
-    let mu = &f.mutant;
-    let (dot, x4) = (&f.scopes["dot"], &f.scopes["x4"]);
-    let cant = Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4);
-    let (m0, m1) = (Vec3::from(mu.mount[0]), Vec3::from(mu.mount[1]));
-    Mutant {
-        scopes: [(parts(&dot.parts), Transform::from_translation(m0)), (parts(&x4.parts), Transform { translation: cant * m1, rotation: cant, scale: Vec3::ONE })],
-        parts: parts(&mu.parts),
-        sight: [m0 + Vec3::Y * dot.y, cant * (m1 + Vec3::Y * x4.y)],
-        eye: [dot.eye, x4.eye],
-        muzzle: mu.mz.into(),
-        grip: crate::body::Grip { r: mu.r.iter().map(|&v| v.into()).collect(), l: mu.l.iter().map(|&v| v.into()).collect(), roll: [0.0, std::f32::consts::FRAC_PI_4] },
-    }
-}
-
-pub fn build(
-    mut c: Commands,
-    assets: Res<AssetServer>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut mats: ResMut<Assets<StandardMaterial>>,
-    mut gmats: ResMut<Assets<GroundMat>>,
-    mut tex: ResMut<Tex>,
-) {
-    let w: WorldFile = serde_json::from_slice(&read("world/ch1.json")).unwrap();
-    let b = Blob(read("world/ch1.bin"));
-    let land = Land::new(&w, &b);
-    // 땅
-    let (n, s) = (land.n, land.size / land.n as f32);
-    let (mut p, mut nn, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
-    for j in 0..=n {
-        for i in 0..=n {
-            let h = |a: i32, b: i32| land.h[(j as i32 + b).clamp(0, n as i32) as usize * (n + 1) + (i as i32 + a).clamp(0, n as i32) as usize];
-            p.push([i as f32 * s - land.size / 2.0, h(0, 0), j as f32 * s - land.size / 2.0]);
-            nn.push(Vec3::new(h(-1, 0) - h(1, 0), 2.0 * s, h(0, -1) - h(0, 1)).normalize().to_array());
-            let k = (j * (n + 1) + i) * 4;
-            col.push([land.splat[k], land.splat[k + 1], land.splat[k + 2], land.splat[k + 3]]);
-            if i < n && j < n {
-                let a = (j * (n + 1) + i) as u32;
-                let d = a + n as u32 + 1;
-                idx.extend([a, d, a + 1, a + 1, d, d + 1]);
-            }
-        }
-    }
-    let uv = vec![[0.0f32; 2]; p.len()];
-    let g = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nn)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
-        .with_inserted_indices(Indices::U32(idx));
-    let mut t = |n: &str| tex.get(&assets, n);
-    c.spawn((
-        Mesh3d(meshes.add(g)),
-        MeshMaterial3d(gmats.add(GroundMat {
-            base: StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.15, ..default() },
-            extension: GroundExt { green: t("green"), dry: t("dry"), sand: t("sand"), dirt: t("dirt"), norm: t("green_n") },
-        })),
-        NotShadowCaster,
-    ));
-    // 재질
-    let mut ms: HashMap<&str, Handle<StandardMaterial>> = HashMap::new();
+pub fn setup(mut c: Commands, assets: Res<AssetServer>, images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let tex = Tex::load(&images);
+    let t = |n: &str| tex.get(n);
+    let mut ms: HashMap<&'static str, Handle<StandardMaterial>> = HashMap::new();
     for (name, map, hex, rough, metal) in [
         ("plaster", "plaster", 0xe9e2d2, 0.9, 0.0),
         ("plasterB", "plaster", 0xa9b3a6, 0.9, 0.0),
@@ -315,67 +290,195 @@ pub fn build(
     for (name, col, cut) in [("fir", Color::linear_rgb(0.87, 0.91, 0.81), 0.3), ("leaf", Color::linear_rgb(1.25, 1.3, 1.05), 0.35), ("grass", Color::linear_rgb(0.95, 0.95, 0.82), 0.35)] {
         ms.insert(name, mats.add(StandardMaterial { base_color: col, base_color_texture: Some(t(name)), alpha_mode: AlphaMode::Mask(cut), cull_mode: None, perceptual_roughness: 1.0, reflectance: 0.08, ..default() }));
     }
-    for g in &w.meshes {
-        c.spawn((Mesh3d(meshes.add(mesh(g, &b, g.m != "steel"))), MeshMaterial3d(ms[g.m.as_str()].clone())));
-    }
-    let geos: HashMap<&str, Handle<Mesh>> = w.geos.iter().map(|(k, g)| (k.as_str(), meshes.add(mesh(g, &b, k.ends_with("Trunk"))))).collect();
-    for i in &w.inst {
-        for m in b.f(i.x).chunks_exact(16) {
-            c.spawn((Mesh3d(geos[i.g.as_str()].clone()), MeshMaterial3d(ms[i.m.as_str()].clone()), Transform::from_matrix(Mat4::from_cols_slice(m))));
-        }
-    }
-    for q in &w.props {
-        let mut e = c.spawn((WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", q.m)))), Transform { translation: q.p.into(), rotation: Quat::from_array(q.q), scale: q.s.into() }));
-        if q.m == "rock" {
-            e.insert(Rock);
-        }
-    }
-    // 바다와 하늘
+    let f: Things = serde_json::from_slice(&read("world/things.json")).unwrap();
+    let b = Blob(read("world/things.bin"));
+    let geos = f.geos.iter().map(|(k, g)| (k.clone(), meshes.add(mesh(g, &b, k.ends_with("Trunk"))))).collect();
+    let mut thing = |k: &str| -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+        f.things[k]
+            .iter()
+            .map(|q| {
+                let mut m = mesh(&q.g, &b, false);
+                if let Some(s) = q.col {
+                    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, b.f(s).chunks_exact(3).map(|c| [c[0], c[1], c[2], 1.0]).collect::<Vec<[f32; 4]>>());
+                }
+                let two = q.col.is_some();
+                (meshes.add(m), mats.add(StandardMaterial { base_color: Color::linear_rgb(q.c[0], q.c[1], q.c[2]), perceptual_roughness: q.c[3], metallic: q.c[4], reflectance: 0.3, double_sided: two, cull_mode: if two { None } else { Some(Face::Back) }, ..default() }))
+            })
+            .collect()
+    };
+    let (boat, plane, mut chute) = (thing("boat"), thing("plane"), thing("chute"));
+    let l: Vec<[f32; 3]> = b.f(f.lines).chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let line = Mesh::new(PrimitiveTopology::LineList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; l.len()]).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, l);
+    chute.push((meshes.add(line), mats.add(StandardMaterial { base_color: hex(0xc9c4b0), unlit: true, ..default() })));
+    // 바다. 장이 바뀌어도 그대로 둔다
     let sea = mats.add(StandardMaterial { base_color: Color::srgb_u8(0x1d, 0x3a, 0x42), perceptual_roughness: 0.18, normal_map_texture: Some(t("wave_n")), ..default() });
-    let disc = Circle::new(1390.0).mesh().resolution(48).build().with_generated_tangents();
-    if let Ok(mut m) = disc {
+    if let Ok(mut m) = Circle::new(1390.0).mesh().resolution(48).build().with_generated_tangents() {
         if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = m.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
             uv.iter_mut().for_each(|u| *u = [u[0] * 260.0, u[1] * 260.0]);
         }
         c.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(sea.clone()), Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)), NotShadowCaster));
     }
-    c.insert_resource(Sea(sea));
-    c.insert_resource(SkyMap(t("sky1"), false));
-    let dir = Vec3::from(w.sun);
     c.spawn((
         Sun,
-        DirectionalLight { color: Color::srgb_u8(0xff, 0xd9, 0xb8), illuminance: 9000.0, shadow_maps_enabled: true, ..default() },
-        Transform::from_translation(dir * 100.0).looking_at(Vec3::ZERO, Vec3::Y),
+        DirectionalLight { shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 14.0, maximum_distance: 130.0, ..default() }.build(),
     ));
-    c.insert_resource(Grass { mat: ms["grass"].clone(), cells: HashMap::new() });
-    c.insert_resource(land);
+    // 자기장
+    let mut wall = Cylinder::new(1.0, 160.0).mesh().resolution(96).segments(4).without_caps().build();
+    // 위쪽 끝은 하늘에 스며들게 한다
+    let fade: Vec<[f32; 4]> = wall.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| [1.0, 1.0, 1.0, if p[1] > 79.0 { 0.0 } else { 1.0 }]).collect();
+    wall.insert_attribute(Mesh::ATTRIBUTE_COLOR, fade);
+    c.spawn((Wall, Mesh3d(meshes.add(wall)), MeshMaterial3d(mats.add(StandardMaterial { base_color: hex(0x2f6fe0).with_alpha(0.2), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, fog_enabled: false, ..default() })), Transform::default(), Visibility::Hidden, NotShadowCaster, NoFrustumCulling));
+    let keep = ["ammo", "barrel", "barrier", "bed", "crate", "jerry", "kar98", "milbox", "nade", "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "radio", "rock", "woodbox"].iter().map(|n| model(&assets, n)).collect();
+    c.insert_resource(Kit {
+        mats: ms, geos, boat, plane, chute, sea, keep, map: default(), cells: default(), sky: "", frames: 0,
+        door: (meshes.add(Cuboid::new(1.08, 2.25, 0.06)), meshes.add(Rectangle::new(1.1, 2.25)), mats.add(StandardMaterial { base_color: Color::linear_rgb(2.4, 2.3, 2.0), unlit: true, cull_mode: None, fog_enabled: false, ..default() })),
+    });
+    c.insert_resource(tex);
 }
 
-/// 세로로 이어 붙인 6면 그림을 큐브맵으로 바꾸고 하늘과 간접광에 쓴다
-pub fn sky(mut c: Commands, sky: Option<ResMut<SkyMap>>, mut images: ResMut<Assets<Image>>, cam: Query<Entity, With<Camera3d>>) {
-    let Some(mut sky) = sky else { return };
-    if sky.1 {
+/// 새 섬을 그린다
+pub fn stage(
+    mut c: Commands,
+    ev: Res<Ev>,
+    g: Res<Game>,
+    assets: Res<AssetServer>,
+    mut kit: ResMut<Kit>,
+    tex: Res<Tex>,
+    old: Query<Entity, With<Stage>>,
+    (mut meshes, mut mats, mut gmats, mut images, mut own): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<GroundMat>>, ResMut<Assets<Image>>, ResMut<Own>),
+    mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>,
+    mut cam: Query<(Entity, &mut DistanceFog), With<Camera3d>>,
+) {
+    if !ev.0.stage {
         return;
     }
-    let (Ok(cam), Some(mut im)) = (cam.single(), images.get_mut(&sky.0)) else { return };
-    im.reinterpret_stacked_2d_as_array(6).expect("sky");
-    im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
-    im.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-    sky.1 = true;
-    c.entity(cam).insert((
-        bevy::light::Skybox { image: Some(sky.0.clone()), brightness: 1500.0, ..default() },
-        bevy::light::GeneratedEnvironmentMapLight { environment_map: sky.0.clone(), intensity: 1500.0, ..default() },
+    for e in &old {
+        c.entity(e).despawn();
+    }
+    for e in std::mem::take(&mut kit.cells).into_values().flatten() {
+        c.entity(e).despawn();
+    }
+    let (isle, land, ch): (_, &Land, &Chapter) = (&g.isle, g.land(), &g.ch);
+    let (n, s) = (land.n, land.size / land.n as f32);
+    let (mut p, mut nn, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
+    for j in 0..=n {
+        for i in 0..=n {
+            let h = |a: i32, b: i32| land.h[(j as i32 + b).clamp(0, n as i32) as usize * (n + 1) + (i as i32 + a).clamp(0, n as i32) as usize];
+            p.push([i as f32 * s - land.size / 2.0, h(0, 0), j as f32 * s - land.size / 2.0]);
+            nn.push(Vec3::new(h(-1, 0) - h(1, 0), 2.0 * s, h(0, -1) - h(0, 1)).normalize().to_array());
+            let k = (j * (n + 1) + i) * 4;
+            col.push([land.splat[k], land.splat[k + 1], land.splat[k + 2], land.splat[k + 3]]);
+            if i < n && j < n {
+                let a = (j * (n + 1) + i) as u32;
+                let d = a + n as u32 + 1;
+                idx.extend([a, d, a + 1, a + 1, d, d + 1]);
+            }
+        }
+    }
+    let uv = vec![[0.0f32; 2]; p.len()];
+    let ground = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nn)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx));
+    let t = |n: &str| tex.get(n);
+    let tint = hex(ch.tint).to_linear();
+    c.spawn((
+        Stage,
+        Mesh3d(meshes.add(ground)),
+        MeshMaterial3d(gmats.add(GroundMat {
+            base: StandardMaterial { perceptual_roughness: 1.0, reflectance: 0.15, ..default() },
+            extension: GroundExt { green: t("green"), dry: t("dry"), sand: t("sand"), dirt: t("dirt"), norm: t("green_n"), tint: tint.to_vec4() },
+        })),
+        NotShadowCaster,
     ));
+    if let Some(mut m) = mats.get_mut(&kit.mats["grass"]) {
+        m.base_color = Color::linear_rgb(0.95 * tint.red, 0.95 * tint.green, 0.82 * tint.blue);
+    }
+    // 집과 구조물
+    for (k, b) in &isle.buck {
+        let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, b.p.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, b.n.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, b.u.iter().map(|u| [u[0], 1.0 - u[1]]).collect::<Vec<[f32; 2]>>())
+            .with_inserted_indices(Indices::U32(b.i.clone()));
+        if *k != "steel" && let Err(e) = m.generate_tangents() {
+            warn!("tangents: {e}");
+        }
+        c.spawn((Stage, Mesh3d(meshes.add(m)), MeshMaterial3d(kit.mats[k].clone())));
+    }
+    for (geo, mat, k) in [("firTrunk", "bark", 0), ("firLeaf", "fir", 0), ("oakTrunk", "bark", 1), ("oakLeaf", "leaf", 1), ("bush", "leaf", 2)] {
+        for q in &isle.trees[k] {
+            c.spawn((Stage, Mesh3d(kit.geos[geo].clone()), MeshMaterial3d(kit.mats[mat].clone()), *q));
+        }
+    }
+    for (n, q) in &isle.props {
+        let mut e = c.spawn((Stage, WorldAssetRoot(model(&assets, n)), *q));
+        if *n == "rock" {
+            e.insert(Rock);
+        }
+    }
+    if let Some(p) = isle.door {
+        // 들판에 서 있는 문. 문틈으로 빛만 보인다
+        let r = Quat::from_rotation_y(-1.9);
+        c.spawn((Stage, Mesh3d(kit.door.0.clone()), MeshMaterial3d(kit.mats["wood"].clone()), Transform { translation: p + Vec3::new(-0.54, 0.0, 0.05) + r * Vec3::new(0.54, 1.12, 0.0), rotation: r, scale: Vec3::ONE }));
+        c.spawn((Stage, Mesh3d(kit.door.1.clone()), MeshMaterial3d(kit.door.2.clone()), Transform::from_translation(p + Vec3::Y * 1.12), NotShadowCaster));
+    }
+    if let Some(p) = isle.boat {
+        c.spawn((Stage, Boat, Transform::from_translation(p), Visibility::default())).with_children(|q| {
+            for (m, t) in &kit.boat {
+                q.spawn((Mesh3d(m.clone()), MeshMaterial3d(t.clone())));
+            }
+        });
+    }
+    // 지도
+    let px = crate::mapgen::MAP_PX as u32;
+    let map = Image::new(Extent3d { width: px, height: px, depth_or_array_layers: 1 }, TextureDimension::D2, isle.map.clone(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    kit.map = images.add(map);
+    own.0.push(kit.map.id());
+    // 해와 안개와 하늘
+    if let Ok((mut l, mut q)) = sun.single_mut() {
+        l.color = hex(ch.sun);
+        l.illuminance = 3750.0 * ch.light;
+        *q = Transform::from_translation(isle.sun * 100.0).looking_at(Vec3::ZERO, Vec3::Y);
+    }
+    let Ok((e, mut fog)) = cam.single_mut() else { return };
+    let (col, near, far) = ch.fog;
+    fog.color = hex(col);
+    let sc = hex(ch.sun).to_srgba();
+    fog.directional_light_color = Color::srgba(sc.red, sc.green, sc.blue, if near < 30.0 { 0.0 } else { 0.35 });
+    fog.directional_light_exponent = 14.0;
+    fog.falloff = if near < 30.0 { FogFalloff::Linear { start: near, end: far } } else { FogFalloff::ExponentialSquared { density: 1.1 / far } };
+    if kit.sky != ch.sky {
+        kit.sky = ch.sky;
+        kit.frames = 0;
+        let h = tex.get(ch.sky);
+        c.entity(e).remove::<(EnvironmentMapLight, GeneratedEnvironmentMapLight)>().insert((Skybox { image: Some(h.clone()), brightness: 1050.0, ..default() }, GeneratedEnvironmentMapLight { environment_map: h, intensity: 1500.0, ..default() }));
+    }
 }
 
 /// 간접광은 하늘이 바뀌지 않으니 처음 몇 프레임만 계산하고 멈춘다
-pub fn freeze_light(mut c: Commands, q: Query<Entity, (With<bevy::light::GeneratedEnvironmentMapLight>, With<EnvironmentMapLight>)>, mut n: Local<u32>) {
+pub fn freeze_light(mut c: Commands, mut kit: ResMut<Kit>, tex: Res<Tex>, q: Query<Entity, (With<GeneratedEnvironmentMapLight>, With<EnvironmentMapLight>)>) {
     let Ok(e) = q.single() else { return };
-    *n += 1;
-    if *n == 60 {
-        c.entity(e).remove::<bevy::light::GeneratedEnvironmentMapLight>();
+    kit.frames += tex.ready() as u32;
+    if kit.frames == 60 {
+        c.entity(e).remove::<GeneratedEnvironmentMapLight>();
     }
+}
+/// 그래픽 낮음: 그림자를 줄이고 계단 현상 제거를 끈다
+pub fn quality(g: Res<Game>, mut c: Commands, mut was: Local<Option<bool>>, cam: Query<Entity, With<Camera3d>>, mut size: ResMut<DirectionalLightShadowMap>, sun: Query<Entity, With<Sun>>) {
+    let low = g.opt.low || crate::selftest::cheap();
+    let (Ok(cam), Ok(sun)) = (cam.single(), sun.single()) else { return };
+    if *was == Some(low) {
+        return;
+    }
+    *was = Some(low);
+    c.entity(cam).insert(if low { Msaa::Off } else { Msaa::Sample4 });
+    size.size = if low { 1024 } else { 2048 };
+    let b = if low { CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: 14.0, maximum_distance: 60.0, ..default() } } else { CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 14.0, maximum_distance: 130.0, ..default() } };
+    c.entity(sun).insert(b.build());
 }
 
 /// 바위는 원본 재질이 번들거려서 거친 재질로 바꾼다
@@ -396,27 +499,34 @@ pub fn rocks(new: Query<(Entity, &MeshMaterial3d<StandardMaterial>), Added<MeshM
     }
 }
 
-pub fn waves(time: Res<Time>, sea: Option<Res<Sea>>, mut mats: ResMut<Assets<StandardMaterial>>) {
-    if let Some(mut m) = sea.and_then(|s| mats.get_mut(&s.0)) {
-        let t = time.elapsed_secs();
+pub fn waves(g: Res<Game>, time: Res<Time>, kit: Res<Kit>, mut mats: ResMut<Assets<StandardMaterial>>, mut wall: Query<(&mut Transform, &mut Visibility), With<Wall>>, mut boat: Query<&mut Transform, (With<Boat>, Without<Wall>)>) {
+    let t = time.elapsed_secs();
+    if let Some(mut m) = mats.get_mut(&kit.sea) {
         m.uv_transform.translation = Vec2::new(t * 0.012, t * 0.008).fract();
+    }
+    for mut b in &mut boat {
+        b.translation.y = -0.15 + t.sin() * 0.06;
+    }
+    if let Ok((mut w, mut v)) = wall.single_mut() {
+        *w = Transform { translation: Vec3::new(g.z.x, 50.0, g.z.z), rotation: Quat::IDENTITY, scale: Vec3::new(g.z.r, 1.0, g.z.r) };
+        *v = if g.mode == crate::game::Mode::Title || g.last || g.z.r <= 0.0 { Visibility::Hidden } else { Visibility::Visible };
     }
 }
 
 /// 카메라 주변 칸에만 풀을 심고, 멀어진 칸은 치운다
-pub fn grass(mut c: Commands, g: Option<ResMut<Grass>>, land: Option<Res<Land>>, cam: Query<&Transform, With<Camera3d>>, mut meshes: ResMut<Assets<Mesh>>) {
+pub fn grass(mut c: Commands, mut g: ResMut<Kit>, game: Res<Game>, mut meshes: ResMut<Assets<Mesh>>) {
     const S: f32 = 10.0;
-    const R: i32 = 7;
-    let (Some(mut g), Some(land), Ok(cam)) = (g, land, cam.single()) else { return };
+    let far: i32 = if game.opt.low { 4 } else { 7 };
+    let (land, cam) = (game.land(), game.me.cam);
     let (ci, cj) = ((cam.translation.x / S).floor() as i32, (cam.translation.z / S).floor() as i32);
     g.cells.retain(|k, e| {
-        let keep = (k.0 - ci).abs() <= R + 1 && (k.1 - cj).abs() <= R + 1;
+        let keep = (k.0 - ci).abs() <= far + 1 && (k.1 - cj).abs() <= far + 1;
         if !keep && let Some(e) = e {
             c.entity(*e).despawn();
         }
         keep
     });
-    let mut todo: Vec<(i32, i32)> = (-R..=R).flat_map(|i| (-R..=R).map(move |j| (i, j))).filter(|(i, j)| i * i + j * j <= R * R && !g.cells.contains_key(&(ci + i, cj + j))).collect();
+    let mut todo: Vec<(i32, i32)> = (-far..=far).flat_map(|i| (-far..=far).map(move |j| (i, j))).filter(|(i, j)| i * i + j * j <= far * far && !g.cells.contains_key(&(ci + i, cj + j))).collect();
     todo.sort_by_key(|(i, j)| i * i + j * j);
     for (i, j) in todo.into_iter().take(8) {
         let k = (ci + i, cj + j);
@@ -457,8 +567,47 @@ pub fn grass(mut c: Commands, g: Option<ResMut<Grass>>, land: Option<Res<Land>>,
                 .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, u)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
                 .with_inserted_indices(Indices::U32(idx));
-            c.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(g.mat.clone()), NotShadowCaster)).id()
+            c.spawn((Mesh3d(meshes.add(m)), MeshMaterial3d(g.mats["grass"].clone()), NotShadowCaster)).id()
         });
         g.cells.insert(k, e);
+    }
+}
+
+/// 모델이 다 읽히면 용도에 맞게 손본다: 사람은 테두리 빛, 바위는 거친 재질
+#[derive(Resource, Default)]
+pub struct Rims(HashMap<(AssetId<StandardMaterial>, bool), Handle<RimMat>>);
+#[derive(Component)]
+pub struct Skin(Handle<StandardMaterial>);
+/// 적으로 드러난 사람
+#[derive(Component, PartialEq)]
+pub struct Alert(pub bool);
+pub fn skins(mut c: Commands, new: Query<(Entity, &MeshMaterial3d<StandardMaterial>), Added<MeshMaterial3d<StandardMaterial>>>, up: Query<&ChildOf>, who: Query<&Alert, With<Body>>, turned: Query<(Entity, &Alert), Changed<Alert>>, kids: Query<&Children>, skin: Query<&Skin>, mats: Res<Assets<StandardMaterial>>, mut rims: ResMut<Assets<RimMat>>, mut done: ResMut<Rims>) {
+    let mut get = |h: &Handle<StandardMaterial>, hot: bool| -> Option<Handle<RimMat>> {
+        if let Some(r) = done.0.get(&(h.id(), hot)) {
+            return Some(r.clone());
+        }
+        let m = mats.get(h)?;
+        if m.alpha_mode != AlphaMode::Opaque {
+            return None;
+        }
+        let r = rims.add(RimMat { base: m.clone(), extension: RimExt { rim: hex(if hot { 0xd8351f } else { 0x8f8a80 }).to_linear().to_vec4() } });
+        done.0.insert((h.id(), hot), r.clone());
+        Some(r)
+    };
+    for (e, m) in &new {
+        if let Some(a) = up.iter_ancestors(e).find_map(|a| who.get(a).ok())
+            && let Some(r) = get(&m.0, a.0)
+        {
+            c.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert((Skin(m.0.clone()), MeshMaterial3d(r)));
+        }
+    }
+    for (e, a) in &turned {
+        for k in kids.iter_descendants(e) {
+            if let Ok(s) = skin.get(k)
+                && let Some(r) = get(&s.0, a.0)
+            {
+                c.entity(k).insert(MeshMaterial3d(r));
+            }
+        }
     }
 }

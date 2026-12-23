@@ -1,4 +1,4 @@
-//! 구워 둔 맵을 읽고, 땅 높이와 충돌, 광선 판정을 맡는다. 계산식은 웹 버전 world.js와 같다.
+//! 땅 높이와 충돌, 광선 판정을 맡는다. 계산식은 웹 버전 world.js와 같다.
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -7,27 +7,12 @@ pub type Span = [usize; 2];
 
 #[derive(Deserialize)]
 pub struct Geo {
-    #[serde(default)]
-    pub m: String,
     pub p: Span,
     pub n: Span,
     pub u: Option<Span>,
     pub i: Option<Span>,
 }
-#[derive(Deserialize)]
-pub struct Inst {
-    pub g: String,
-    pub m: String,
-    pub x: Span,
-}
-#[derive(Deserialize)]
-pub struct Prop {
-    pub m: String,
-    pub p: [f32; 3],
-    pub q: [f32; 4],
-    pub s: [f32; 3],
-}
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Debug)]
 pub struct Solid {
     pub r: f32,
     pub x: f32,
@@ -37,22 +22,14 @@ pub struct Solid {
     pub wood: bool,
     pub tree: bool,
 }
+/// 웹 버전이 만든 1장. 생성기 비교에만 쓴다
+#[cfg(test)]
 #[derive(Deserialize)]
 pub struct WorldFile {
-    pub n: usize,
-    pub size: f32,
-    pub rim: f32,
     pub h: Span,
     pub splat: Span,
-    pub meshes: Vec<Geo>,
-    pub inst: Vec<Inst>,
-    pub geos: HashMap<String, Geo>,
-    pub props: Vec<Prop>,
     pub solids: Vec<Solid>,
     pub houses: Vec<[f32; 4]>,
-    pub start: [f32; 3],
-    pub goal: [f32; 3],
-    pub sun: [f32; 3],
 }
 
 /// 숫자 덩어리 파일
@@ -68,7 +45,7 @@ impl Blob {
 
 const CELL: f32 = 16.0;
 
-#[derive(Resource)]
+#[derive(Default)]
 pub struct Land {
     pub n: usize,
     pub size: f32,
@@ -78,6 +55,10 @@ pub struct Land {
     pub solids: Vec<Solid>,
     grid: HashMap<(i32, i32), Vec<u32>>,
     pub houses: Vec<[f32; 4]>,
+    /// 문 앞, 물건 자리, 덤불
+    pub doors: Vec<[f32; 3]>,
+    pub loot: Vec<Vec3>,
+    pub bushes: Vec<[f32; 2]>,
     pub start: Vec3,
     pub goal: Vec3,
 }
@@ -87,29 +68,14 @@ fn cell(v: f32) -> i32 {
 }
 
 impl Land {
-    pub fn new(w: &WorldFile, b: &Blob) -> Self {
-        let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
-        for (k, s) in w.solids.iter().enumerate() {
-            for i in cell(s.a[0])..=cell(s.b[0]) {
-                for j in cell(s.a[2])..=cell(s.b[2]) {
-                    grid.entry((i, j)).or_default().push(k as u32);
-                }
+    pub fn add(&mut self, s: Solid) {
+        let k = self.solids.len() as u32;
+        for i in cell(s.a[0])..=cell(s.b[0]) {
+            for j in cell(s.a[2])..=cell(s.b[2]) {
+                self.grid.entry((i, j)).or_default().push(k);
             }
         }
-        let mut land = Land {
-            n: w.n,
-            size: w.size,
-            rim: w.rim,
-            h: b.f(w.h),
-            splat: b.f(w.splat),
-            solids: w.solids.clone(),
-            grid,
-            houses: w.houses.clone(),
-            start: w.start.into(),
-            goal: w.goal.into(),
-        };
-        land.start.y = land.height(land.start.x, land.start.z);
-        land
+        self.solids.push(s);
     }
 
     fn at(&self, x: f32, z: f32) -> (usize, f32, f32) {
@@ -251,7 +217,7 @@ impl Land {
     }
 }
 
-fn ray_cyl(o: Vec3, d: Vec3, x: f32, z: f32, r: f32, y0: f32, y1: f32) -> Option<f32> {
+pub fn ray_cyl(o: Vec3, d: Vec3, x: f32, z: f32, r: f32, y0: f32, y1: f32) -> Option<f32> {
     let (ox, oz) = (o.x - x, o.z - z);
     let (a, b, c) = (d.x * d.x + d.z * d.z, ox * d.x + oz * d.z, ox * ox + oz * oz - r * r);
     let q = b * b - a * c;
@@ -290,9 +256,7 @@ pub fn ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: f32) -> Option<f32> {
 mod tests {
     use super::*;
     fn load() -> Land {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/world/");
-        let w: WorldFile = serde_json::from_slice(&std::fs::read(format!("{dir}ch1.json")).unwrap()).unwrap();
-        Land::new(&w, &Blob(std::fs::read(format!("{dir}ch1.bin")).unwrap()))
+        crate::mapgen::build(&crate::data::chapters()[0]).land
     }
     #[test]
     fn ray_hits_ground_at_height() {

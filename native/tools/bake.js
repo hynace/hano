@@ -1,10 +1,10 @@
-// 웹 버전을 브라우저로 띄워 맵, 총, 동작, 소리를 뽑아 native/assets에 저장한다.
+// 웹 버전을 브라우저로 띄워 총, 물건, 동작, 하늘, 소리를 뽑아 native/assets에 저장한다. 1장 맵은 생성기 비교용이다.
 // 사용: node tools/bake.js   (playwright 필요)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), http = require('http');
 const WEB = path.join(__dirname, '../..'), OUT = path.join(__dirname, '../assets');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png' };
 (async () => {
-  const srv = http.createServer((q, r) => { const f = path.normalize(path.join(WEB, decodeURIComponent(q.url.split('?')[0]))); if (!f.startsWith(WEB) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(0);
+  const srv = http.createServer((q, r) => { const f = path.normalize(path.join(WEB, decodeURIComponent(q.url.split('?')[0]))); if (!f.startsWith(WEB) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); if (/game\.js$/.test(f)) return r.end(fs.readFileSync(f, 'utf8').replace('window.game = {', 'window.game = { itemModel, planeModel,')); fs.createReadStream(f).pipe(r); }).listen(0);
   await new Promise(ok => srv.once('listening', ok));
   for (const d of ['world', 'tex', 'models', 'sounds', 'fonts', 'shaders']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
   const save = (n, b64) => fs.writeFileSync(path.join(OUT, n), Buffer.from(b64, 'base64'));
@@ -20,20 +20,23 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     window.geoOut = (P, g) => ({ p: P.f(g.attributes.position.array), n: P.f(g.attributes.normal.array), u: g.attributes.uv ? P.f(g.attributes.uv.array) : null, i: g.index ? P.u(g.index.array) : null });
   });
   const world = await p.evaluate(() => {
-    const ch = CHAPTERS[0], P = new Pack(), props = [], oi = World.inst; World.inst = (name, list) => { const o = new THREE.Object3D(); for (const l of list) { o.position.set(l.x, l.y, l.z); o.rotation.set(l.rx || 0, l.ry || 0, l.rz || 0); l.s && l.s.length ? o.scale.set(...l.s) : o.scale.setScalar(l.s || 1); props.push({ m: name, p: o.position.toArray(), q: o.quaternion.toArray(), s: o.scale.toArray() }); } };
-    const g = World.build(ch, false); World.inst = oi; const mats = new Map(Object.entries(MAT).map(([k, v]) => [v, k])), trees = new Map(Object.entries(TREE).map(([k, v]) => [v, k])), owner = new Map(); for (const k in MODEL) if (k !== 'moves') MODEL[k].traverse(m => m.isMesh && owner.set(m.geometry, k));
-    const meshes = [], inst = []; for (const o of g.children) {
-      if (o.isInstancedMesh) { if (trees.get(o.geometry) === 'grass') continue; inst.push({ g: trees.get(o.geometry), m: mats.get(o.material), x: P.f(o.instanceMatrix.array.slice(0, o.count * 16)) }); }
-      else if (o.isMesh) { if (mats.has(o.material)) meshes.push({ m: mats.get(o.material), ...geoOut(P, o.geometry) }); }
-      else { let n = null; o.traverse(m => m.isMesh && (n = n || owner.get(m.geometry))); if (n) props.push({ m: n, p: o.position.toArray(), q: o.quaternion.toArray(), s: o.scale.toArray() }); }
-    }
-    const geos = {}; for (const k in TREE) geos[k] = geoOut(P, TREE[k]);
-    return { j: { n: World.N, size: World.SIZE, rim: World.RIM, h: P.f(World.H), splat: P.f(World.W), tint: ch.tint, meshes, inst, geos, props, solids: World.solids.map(s => ({ r: s.r || 0, x: s.x || 0, z: s.z || 0, a: [s.x0, s.y0, s.z0], b: [s.x1, s.y1, s.z1], wood: !!s.wood, tree: !!s.tree })), houses: World.houses.map(h => [h.x, h.z, h.w, h.d]), start: World.start.toArray(), goal: World.goal.toArray(), villages: ch.villages, sun: World.sunDir.toArray(), fog: ch.fog, sunColor: ch.sun, light: ch.light }, b: P.out(), map: World.map.toDataURL('image/png').split(',')[1] };
+    const ch = CHAPTERS[0], P = new Pack(); World.build(ch, false); const J = { h: P.f(World.H), splat: P.f(World.W), solids: World.solids.map(s => ({ r: s.r || 0, x: s.x || 0, z: s.z || 0, a: [s.x0, s.y0, s.z0], b: [s.x1, s.y1, s.z1], wood: !!s.wood, tree: !!s.tree })), houses: World.houses.map(h => [h.x, h.z, h.w, h.d]) };
+    const G = new Pack(), geos = {}; for (const k in TREE) geos[k] = geoOut(G, TREE[k]);
+    // 배와 낙하산, 수송기
+    const flat = (r, col) => { r.updateMatrixWorld(true); const o = []; r.traverse(m => { if (!m.isMesh) return; const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); const c = m.material.color; o.push({ c: [c.r, c.g, c.b, m.material.roughness, m.material.metalness], col: col && g.attributes.color ? G.f(g.attributes.color.array) : null, ...geoOut(G, g) }); }); return o; };
+    World.dispose(); World.build(CHAPTERS[2], true); const bg = World.boatG; bg.parent.remove(bg); bg.position.set(0, 0, 0); const chute = makeChute(), things = { boat: flat(bg), plane: flat(game.planeModel()), chute: flat(chute, 1) }, lines = G.f(chute.children[1].geometry.attributes.position.array); return { g: { geos, things, lines }, gb: G.out(), j: J, b: P.out() };
   });
-  fs.writeFileSync(OUT + '/world/ch1.json', JSON.stringify(world.j)); save('world/ch1.bin', world.b); save('tex/map1.png', world.map); console.log('world', world.j.meshes.length, 'meshes', world.j.props.length, 'props', world.j.solids.length, 'solids');
+  fs.writeFileSync(OUT + '/world/ch1.json', JSON.stringify(world.j)); save('world/ch1.bin', world.b); fs.writeFileSync(OUT + '/world/things.json', JSON.stringify(world.g)); save('world/things.bin', world.gb); console.log('things');
   const guns = await p.evaluate(() => {
-    const P = new Pack(), M = GunKit.mats(), nm = new Map(Object.entries(M).map(([k, v]) => [v, k])), parts = g => { const r = []; g.traverse(m => m.isMesh && r.push({ m: nm.get(m.material), ...geoOut(P, m.geometry) })); return r; }, mu = GunKit.make('mutant'), U = mu.userData, sc = id => { const g = GunKit.scope(id); return { parts: parts(g), y: g.userData.y, eye: g.userData.eye }; };
-    const mats = {}; for (const k in M) mats[k] = [M[k].color.r, M[k].color.g, M[k].color.b, M[k].roughness, M[k].metalness]; return { j: { mats, mutant: { parts: parts(mu), r: U.R.map(v => v.toArray()), l: U.L.map(v => v.toArray()), mz: U.mz[0].toArray(), mount: U.mount.map(m => m.position.toArray()) }, scopes: { dot: sc('dot'), x4: sc('x4') } }, b: P.out() };
+    const P = new Pack(), M = GunKit.mats(), nm = new Map(Object.entries(M).map(([k, v]) => [v, k])), parts = g => { const r = []; g.updateMatrixWorld(true); g.traverse(m => { if (!m.isMesh || !nm.has(m.material)) return; const q = m.geometry.clone(); q.applyMatrix4(m.matrixWorld); r.push({ m: nm.get(m.material), ...geoOut(P, q) }); }); return r; };
+    const mats = {}, out = {}, scopes = {}, items = {}; for (const k in M) mats[k] = [M[k].color.r, M[k].color.g, M[k].color.b, M[k].roughness, M[k].metalness];
+    for (const id of ['m416', 'akm', 'ump45', 'mutant', 'kar98']) {
+      const g = GunKit.make(id), U = g.userData, gear = {}; for (const k in PARTS) if (RIG[id].includes(PARTS[k].slot) && (!PARTS[k].guns || PARTS[k].guns.includes(id))) { const q = GunKit.make(id); GunKit.gear(q, { [PARTS[k].slot]: k }); gear[k] = parts(q.userData.gear); }
+      out[id] = { parts: parts(g), gear, r: U.R.map(v => v.toArray()), l: U.L.map(v => v.toArray()), mz: U.mz[0].toArray(), mount: U.mount.map(m => m.position.toArray()) };
+    }
+    for (const k in SCOPES) { const g = GunKit.scope(k); scopes[k] = { parts: parts(g), y: g.userData.y, eye: g.userData.eye }; }
+    for (const k of [...Object.keys(PARTS), ...Object.keys(ITEMS)]) if (!/^[.\d]|^nade/.test(k)) items[k] = parts(game.itemModel(k));
+    return { j: { mats, guns: out, scopes, items }, b: P.out() };
   });
   fs.writeFileSync(OUT + '/world/guns.json', JSON.stringify(guns.j)); save('world/guns.bin', guns.b);
   const sol = await p.evaluate(() => {
@@ -49,25 +52,25 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
   });
   fs.writeFileSync(OUT + '/world/people.json', JSON.stringify(sol.j)); save('world/people.bin', sol.b); console.log('bones', sol.j.bones.length);
   // 하늘: 파노라마를 정육면체 6면으로. Bevy는 큐브맵을 z가 뒤집힌 좌표로 읽는다
-  save('tex/sky1.png', await p.evaluate(() => {
-    const im = TEX.sky1.image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const s = x.getImageData(0, 0, c.width, c.height).data, S = 1024, o = document.createElement('canvas'); o.width = S; o.height = S * 6; const y = o.getContext('2d'), W = c.width, H = c.height;
+  for (const sky of ['sky1', 'sky2', 'sky3', 'sky4']) save(`tex/${sky}.png`, await p.evaluate(sky => {
+    const im = TEX[sky].image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const s = x.getImageData(0, 0, c.width, c.height).data, S = 1024, o = document.createElement('canvas'); o.width = S; o.height = S * 6; const y = o.getContext('2d'), W = c.width, H = c.height;
     const F = [(a, b) => [1, -b, -a], (a, b) => [-1, -b, a], (a, b) => [a, 1, b], (a, b) => [a, -1, -b], (a, b) => [a, -b, 1], (a, b) => [-a, -b, -1]];
     F.forEach((f, k) => { const d = y.createImageData(S, S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { let [dx, dy, dz] = f((i + .5) / S * 2 - 1, (j + .5) / S * 2 - 1); dz = -dz; const l = Math.hypot(dx, dy, dz), th = Math.acos(dy / l); let u = Math.atan2(dz, -dx) / 6.283185; u -= Math.floor(u); const px = u * W - .5, py = Math.min(H - 1.001, Math.max(0, th / Math.PI * H - .5)), x0 = Math.floor(px), y0 = Math.floor(py), fx = px - x0, fy = py - y0, at = (X, Y, q) => s[(Y * W + (X + W) % W) * 4 + q]; for (let q = 0; q < 3; q++) d.data[(j * S + i) * 4 + q] = (at(x0, y0, q) * (1 - fx) + at(x0 + 1, y0, q) * fx) * (1 - fy) + (at(x0, y0 + 1, q) * (1 - fx) + at(x0 + 1, y0 + 1, q) * fx) * fy; d.data[(j * S + i) * 4 + 3] = 255; } y.putImageData(d, 0, k * S); });
     return o.toDataURL('image/png').split(',')[1];
-  }));
+  }, sky));
   save('tex/wave_n.png', await p.evaluate(() => TEX.wave.image.toDataURL('image/png').split(',')[1]));
   for (const n of ['puff', 'flash']) save(`tex/${n}.png`, await p.evaluate(n => TEX[n].image.toDataURL('image/png').split(',')[1], n));
-  // 4배율 조준경 화면
-  save('tex/scope4.png', await p.evaluate(async () => {
+  // 조준경 화면. 6배율과 8배율은 같은 그림을 쓴다
+  for (const [id, m] of [['x4', 4], ['x6', 6]]) save(`tex/${id}.png`, await p.evaluate(async ([id, m]) => {
     const S = 1440, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), v = S / 100, g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * .7071); const st = (r, col) => g.addColorStop(Math.min(1, r * v / (S * .7071)), col); st(0, 'rgba(0,0,0,0)'); st(40, 'rgba(0,0,0,0)'); st(41.2, 'rgba(0,0,0,.67)'); st(42.4, '#050606'); st(44, '#17191a'); st(46, '#050606'); g.addColorStop(1, '#050606'); x.fillStyle = g; x.fillRect(0, 0, S, S);
-    Hud.reticle('x4', 0, 4, 100); const svg = document.getElementById('ret').innerHTML.replace(/<text.*<\/text>/, ''), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${84 * v}" height="${84 * v}" viewBox="-100 -100 200 200" stroke="#0b0b0b" fill="#0b0b0b">${svg}</svg>`); await im.decode(); x.drawImage(im, 8 * v, 8 * v); return c.toDataURL('image/png').split(',')[1];
-  }));
-  const SOUNDS = { ar: [1.6, 's.gun("ar")'], sr: [2.2, 's.gun("sr");s.bolt()'], hit: [.3, 's.hit(0)'], head: [.3, 's.hit(1)'], reload: [2.5, 's.reload(2.3)'], swap: [.4, 's.swap()'], step: [.25, 's.step(0,0,1,0)'], stepw: [.25, 's.step(0,0,1,1)'], tick: [.2, 's.tick()'], money: [.9, 's.money()'], thud: [.4, 's.hurt()'], wind: [11.1, ''] };
-  for (const [n, [len, code]] of Object.entries(SOUNDS)) save(`sounds/${n}.wav`, await p.evaluate(async ([len, code]) => {
+    Hud.reticle(id, 0, m, 100); const svg = document.getElementById('ret').innerHTML.replace(/<text.*<\/text>/, ''), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${84 * v}" height="${84 * v}" viewBox="-100 -100 200 200" stroke="#0b0b0b" fill="#0b0b0b">${svg}</svg>`); await im.decode(); x.drawImage(im, 8 * v, 8 * v); return c.toDataURL('image/png').split(',')[1];
+  }, [id, m]));
+  const SOUNDS = { ar: [1.6, 's.gun("ar")'], ak: [1.6, 's.gun("ak")'], smg: [1.6, 's.gun("smg")'], sr: [2.2, 's.gun("sr")'], hush: [.6, 's.gun("ar",0,0,.35)'], ar_far: [2, 's.gun("ar",90)', 90], ak_far: [2, 's.gun("ak",90)', 90], smg_far: [2, 's.gun("smg",90)', 90], sr_far: [2.4, 's.gun("sr",90)', 90], bolt: [.9, 's.bolt()'], crack: [.4, 's.crack(0)'], boom: [2.6, 's.boom(0,0)'], spot: [.4, 's.spot(0)'], flare: [2, 's.flare(0,0)'], plane: [7.2, 's.plane()'], pick: [.2, 's.pick()'], hit: [.3, 's.hit(0)'], head: [.3, 's.hit(1)'], reload: [2.5, 's.reload(2.3)'], swap: [.4, 's.swap()'], step: [.25, 's.step(0,0,1,0)'], stepw: [.25, 's.step(0,0,1,1)'], tick: [.2, 's.tick()'], money: [.9, 's.money()'], thud: [.4, 's.hurt()'], wind: [11.1, ''] };
+  for (const [n, [len, code, far]] of Object.entries(SOUNDS)) save(`sounds/${n}.wav`, await p.evaluate(async ([len, code, far]) => {
     const R = 44100, off = new OfflineAudioContext(2, Math.round(len * R), R), real = off.createBufferSource.bind(off), A = window.AudioContext, s = Object.assign(Object.create(Snd), { ctx: null, on: true, vol: .8 }); if (code) off.createBufferSource = () => { const q = real(); q.start = () => {}; return q; };
     window.AudioContext = function () { return off; }; s.init(); window.AudioContext = A; off.createBufferSource = real; (0, eval)('(s=>{' + code + '})')(s); const b = await off.startRendering(), l = b.getChannelData(0), r = b.getChannelData(1), N = l.length, o = new DataView(new ArrayBuffer(44 + N * 4)), W = (p, t) => [...t].forEach((c, i) => o.setUint8(p + i, c.charCodeAt(0))); if (!code) { const f = R; for (let i = 0; i < f; i++) for (const c of [l, r]) c[i] = c[i] * (i / f) + c[N - f + i] * (1 - i / f); }
-    const M = code ? N : N - R; W(0, 'RIFF'); o.setUint32(4, 36 + M * 4, true); W(8, 'WAVEfmt '); o.setUint32(16, 16, true); o.setUint16(20, 1, true); o.setUint16(22, 2, true); o.setUint32(24, R, true); o.setUint32(28, R * 4, true); o.setUint16(32, 4, true); o.setUint16(34, 16, true); W(36, 'data'); o.setUint32(40, M * 4, true); let pk = 0; for (let i = 0; i < M; i++) { o.setInt16(44 + i * 4, Math.max(-1, Math.min(1, l[i])) * 32767, true); o.setInt16(46 + i * 4, Math.max(-1, Math.min(1, r[i])) * 32767, true); }
+    if (far) { const k = 1 + far / 34, q = Math.floor(far / 340 * R); for (const c of [l, r]) { c.copyWithin(0, q); c.fill(0, N - q); for (let i = 0; i < N; i++) c[i] *= k; } } const M = code ? N : N - R; W(0, 'RIFF'); o.setUint32(4, 36 + M * 4, true); W(8, 'WAVEfmt '); o.setUint32(16, 16, true); o.setUint16(20, 1, true); o.setUint16(22, 2, true); o.setUint32(24, R, true); o.setUint32(28, R * 4, true); o.setUint16(32, 4, true); o.setUint16(34, 16, true); W(36, 'data'); o.setUint32(40, M * 4, true); let pk = 0; for (let i = 0; i < M; i++) { o.setInt16(44 + i * 4, Math.max(-1, Math.min(1, l[i])) * 32767, true); o.setInt16(46 + i * 4, Math.max(-1, Math.min(1, r[i])) * 32767, true); }
     return b64(new Uint8Array(o.buffer, 0, 44 + M * 4));
-  }, [len, code]));
+  }, [len, code, far]));
   await b.close(); srv.close(); console.log('done');
 })().catch(e => { console.error(e); process.exit(1); });

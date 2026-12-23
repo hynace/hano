@@ -1,5 +1,8 @@
 //! 사람 몸. 구워 둔 걷기/달리기 동작을 섞고, 그 위에 총 잡는 자세를 IK로 얹는다.
-use crate::world::{Blob, Span};
+use crate::{
+    game::{lerp, smooth},
+    world::{Blob, Span},
+};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -69,14 +72,22 @@ impl Skel {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Hold {
     Aim,
     Low,
+    #[default]
     Back,
+    /// 낙하산 줄을 잡은 자세
+    Hang,
+    /// 손 흔들기
+    Wave,
+    /// 신호탄이나 수류탄을 치켜든 자세
+    Wind,
+    Punch,
 }
 /// 그 프레임에 취할 자세. vx, vz는 몸 기준 속도(앞이 -z)
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Pose {
     pub pos: Vec3,
     pub yaw: f32,
@@ -116,19 +127,13 @@ pub struct Body {
     lean: f32,
     pub fall: f32,
     pub kick: f32,
+    wave: f32,
+    dt: f32,
 }
 
 fn damp(dt: f32, r: f32) -> f32 {
     1.0 - (-dt * r).exp()
 }
-pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    let x = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
 impl Body {
     pub fn new(sk: &Skel, who: usize, grip: Grip, phase: f32) -> Self {
         Body {
@@ -150,6 +155,8 @@ impl Body {
             lean: 0.0,
             fall: 0.0,
             kick: 0.0,
+            wave: 0.0,
+            dt: 0.0,
         }
     }
     fn fk(&mut self, sk: &Skel, from: usize) {
@@ -204,6 +211,7 @@ impl Body {
     }
 
     pub fn update(&mut self, sk: &Skel, dt: f32, o: &Pose) {
+        self.dt = dt;
         let k = damp(dt, 11.0);
         let sp = o.vx.hypot(o.vz);
         let back = o.vz > 0.3 && sp > 0.3;
@@ -278,7 +286,7 @@ impl Body {
         }
         self.gun_shown = true;
         let aim = o.hold == Hold::Aim;
-        let armed = o.hold != Hold::Back;
+        let armed = matches!(o.hold, Hold::Aim | Hold::Low);
         self.k = lerp(self.k, aim as u8 as f32, damp(dt, 13.0));
         if pr < 0.5 {
             self.rot(sk, "Spine", up, -self.leg * 0.5);
@@ -294,6 +302,8 @@ impl Body {
             self.rot(sk, "Head", rt, 0.5 + o.pitch * 0.3);
         }
         if self.grip.r.is_empty() {
+            self.gun_shown = false;
+            self.arms(sk, o, f, rt);
             return;
         }
         if armed {
@@ -322,5 +332,38 @@ impl Body {
                 scale: Vec3::ONE,
             };
         }
+        self.arms(sk, o, f, rt);
+    }
+    /// 총을 쥐지 않은 팔 동작
+    fn arms(&mut self, sk: &Skel, o: &Pose, f: Vec3, rt: Vec3) {
+        const RA: [&str; 3] = ["RightArm", "RightForeArm", "RightHand"];
+        const LA: [&str; 3] = ["LeftArm", "LeftForeArm", "LeftHand"];
+        let up = Vec3::Y;
+        let (r, l) = (self.at(sk.id["RightArm"]), self.at(sk.id["LeftArm"]));
+        match o.hold {
+            Hold::Hang => {
+                let c = o.pos + up * 2.05;
+                self.ik(sk, RA, c + rt * 0.3, rt);
+                self.ik(sk, LA, c - rt * 0.3, -rt);
+                self.curl(sk, 1.2);
+            }
+            Hold::Punch => {
+                let out = up * -0.4 + rt * 0.6;
+                self.ik(sk, RA, r + f * 0.56 - rt * 0.12, out);
+                self.ik(sk, LA, l + f * 0.26 + up * 0.02, out - rt * 1.2);
+                self.curl(sk, 1.5);
+            }
+            Hold::Wave | Hold::Wind => {
+                self.wave = (self.wave + self.dt * 9.0) % std::f32::consts::TAU;
+                let wave = o.hold == Hold::Wave;
+                let w = if wave { self.wave.sin() * 0.24 } else { -0.05 };
+                self.ik(sk, RA, r + rt * (0.14 + w) + f * if wave { 0.12 } else { -0.08 } + up * 0.5, rt + f * 0.4);
+            }
+            _ => {}
+        }
+    }
+    /// 오른손 자리
+    pub fn hand(&self, sk: &Skel) -> Vec3 {
+        self.at(sk.id["RightHand"])
     }
 }

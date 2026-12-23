@@ -24,11 +24,12 @@
 
 ## 윈도우 버전 (`native/`)
 
-Bevy(Rust)로 만드는 네이티브 버전. 지금은 1장 맵을 돌아다니며 뮤턴트를 쏘는 첫 단계로, 적·파밍·랜덤 맵은 아직 없다.
+Bevy(Rust)로 만든 네이티브 버전. 웹 버전과 같은 내용(랜덤 섬, 파밍과 부품, 신호탄과 낙하, 동행, 자기장, 상점, 4개 장)을 담았다. 규칙은 `game`, `me`, `folk`, `mapgen`에, 화면은 `scene`, `view`, `hud`, `menu`에 있다.
 
 ```
 cd native
-node tools/bake.js     # 웹 버전에서 맵과 모델을 뽑아 assets/ 생성 (playwright 필요)
+node tools/bake.js     # 웹 버전에서 모델, 하늘, 소리를 뽑아 assets/ 생성 (playwright 필요)
+cargo test --release    # 규칙 점검과 자동 플레이
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
