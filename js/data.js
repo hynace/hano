@@ -1,16 +1,16 @@
 // 이야기, 챕터, 총기, 아이템 수치. 밸런스는 여기만 고치면 된다.
-const REWARD = { money: 100, ammo: 10 };   // 누구를 쏘든 똑같다
+const REWARD = { money: 10000, ammo: 10 };   // 누구를 쏘든 똑같다
 
 // dmg 몸통 기준, v 탄속(m/s), rpm 연사, rv/rh 수직·수평 반동(rad)
 const FIRE = {
   // 뮤턴트: 총열도 탄창도 하나. 앞 방아쇠는 가스 작동 연사, 뒤 방아쇠는 가스를 잠그고 한 발씩
-  mutAR: { name: '뮤턴트 AR', ammo: '7.62', mag: 30, dmg: 46, head: 2.3, v: 780, rpm: 620, rv: .0098, rh: .0042, auto: true, reload: 2.3, hip: .022, snd: 'ar' },
-  mutSR: { name: '뮤턴트 SR', ammo: '7.62', mag: 30, dmg: 80, head: 2.6, v: 850, rpm: 50, rv: .05, rh: .008, auto: false, reload: 2.3, hip: .05, snd: 'sr' },
-  m416: { name: 'M416', ammo: '5.56', mag: 30, dmg: 41, head: 2.3, v: 880, rpm: 700, rv: .0078, rh: .0034, auto: true, reload: 2.1, hip: .022, snd: 'ar' },
-  akm: { name: 'AKM', ammo: '7.62', mag: 30, dmg: 47, head: 2.3, v: 715, rpm: 600, rv: .0118, rh: .0052, auto: true, reload: 2.9, hip: .026, snd: 'ak' },
-  ump45: { name: 'UMP45', ammo: '.45', mag: 25, dmg: 40, head: 1.9, v: 360, rpm: 650, rv: .006, rh: .003, auto: true, reload: 2.4, hip: .016, snd: 'smg' },
-  mutant: { name: '뮤턴트', ammo: '7.62', mag: 30, dmg: 46, head: 2.3, v: 780, rpm: 620, rv: .0098, rh: .0042, auto: true, reload: 2.3, hip: .022, snd: 'ar' },
-  kar98: { name: 'Kar98k', ammo: '7.62', mag: 5, dmg: 80, head: 2.6, v: 760, rpm: 32, rv: .055, rh: .008, auto: false, reload: 3.6, hip: .05, snd: 'sr' }
+  mutAR: { name: '뮤턴트 AR', ammo: '7.62', mag: 30, dmg: 46, head: 2.3, v: 780, rpm: 620, rv: .019, rh: .0095, auto: true, reload: 2.3, hip: .022, snd: 'ar' },
+  mutSR: { name: '뮤턴트 SR', ammo: '7.62', mag: 30, dmg: 80, head: 2.6, v: 850, rpm: 50, rv: .09, rh: .015, auto: false, reload: 2.3, hip: .05, snd: 'sr' },
+  m416: { name: 'M416', ammo: '5.56', mag: 30, dmg: 41, head: 2.3, v: 880, rpm: 700, rv: .0165, rh: .0082, auto: true, reload: 2.1, hip: .022, snd: 'ar' },
+  akm: { name: 'AKM', ammo: '7.62', mag: 30, dmg: 47, head: 2.3, v: 715, rpm: 600, rv: .0215, rh: .0115, auto: true, reload: 2.9, hip: .026, snd: 'ak' },
+  ump45: { name: 'UMP45', ammo: '.45', mag: 25, dmg: 40, head: 1.9, v: 360, rpm: 650, rv: .0125, rh: .007, auto: true, reload: 2.4, hip: .016, snd: 'smg' },
+  mutant: { name: '뮤턴트', ammo: '7.62', mag: 30, dmg: 46, head: 2.3, v: 780, rpm: 620, rv: .019, rh: .0095, auto: true, reload: 2.3, hip: .022, snd: 'ar' },
+  kar98: { name: 'Kar98k', ammo: '7.62', mag: 5, dmg: 80, head: 2.6, v: 760, rpm: 32, rv: .095, rh: .014, auto: false, reload: 3.6, hip: .05, snd: 'sr' }
 };
 const SCOPES = {
   iron: { name: '기계식 조준기', mag: 1.15 }, dot: { name: '레드 도트', mag: 1.25 }, holo: { name: '홀로그램', mag: 1.25 },
@@ -54,8 +54,8 @@ const CHAPTERS = [
   },
   {
     name: '뱃삯', seed: 47, time: '해 질 녘', sky: 'sky3', sunUV: [.633, .44], sun: '#ffb184', light: 2.6, amb: .42, fog: ['#9c8791', 60, 520], tint: '#e8d3bd', exp: 1, dry: .3,
-    card: ['문을 열었더니 같은 섬이었다. 다만 해가 지고 있었다.', '선착장에 배가 한 척 있다. 뱃삯은 1,000원.', '돈을 버는 방법은 하나밖에 모른다.', '…정말 하나뿐인가?'],
-    goalText: '뱃삯 ₩1,000을 마련해 배에 탑승', goal: [0, -198], prop: 'boat', start: [-10, 185], fare: 1000, share: 250,
+    card: ['문을 열었더니 같은 섬이었다. 다만 해가 지고 있었다.', '선착장에 배가 한 척 있다. 뱃삯은 10만 원.', '돈을 버는 방법은 하나밖에 모른다.', '…정말 하나뿐인가?'],
+    goalText: '뱃삯 ₩100,000을 마련해 배에 탑승', goal: [0, -198], prop: 'boat', start: [-10, 185], fare: 100000, share: 25000,
     villages: [[40, 92, 4], [-76, 10, 5], [56, -86, 5]], foes: 8, pals: 5, zones: [[270, 120, 60], [170, 70, 60], [85, 80, 50], [40, 0, 0]]
   },
   {
@@ -75,18 +75,23 @@ const SAY = {
   palCall: ['저 사람, 신호탄 들고 있어!', '저쪽은 적이야. 조심해!', '빨간 신호탄 봤어. 쏘는 쪽이야!'], palFire: ['내가 엄호할게!', '맞춰 줄게, 움직여!', '저기 쏜다!'], palHeal: ['이거 써. 피 나잖아.', '받아. 아직 하나 남았어.'], palDown: ['쓰러졌어! 나 좀 살려 줘!', '못 일어나겠어… 여기야!'], palUp: ['고마워. 빚졌다.', '살았다…'],
   dud: '신호탄이 불발됐다. 지원은 오지 않는다.'
 };
+// 한 명이 1만 원. 총알은 싸고, 3레벨 방어구는 여덟 명 값이다
 const SHOP = [
-  { id: '7.62', q: 60, name: '7.62mm 60발', cost: 100 }, { id: '5.56', q: 60, name: '5.56mm 60발', cost: 100 }, { id: 'kit', q: 1, name: '구급상자', cost: 200 }, { id: 'nade', q: 2, name: '수류탄 2개', cost: 200 },
-  { id: 'x4', name: '4배율 스코프', cost: 200 }, { id: 'x6', name: '6배율 스코프', cost: 300 }, { id: 'x8', name: '8배율 스코프', cost: 500 }, { id: 'vest3', name: '방탄조끼 (3레벨)', cost: 500 }, { id: 'helm3', name: '헬멧 (3레벨)', cost: 500 }
+  ['탄약', [['5.56', 30, 5000], ['7.62', 30, 6000], ['.45', 30, 4000], ['nade', 1, 12000]]],
+  ['회복', [['bandage', 5, 4000], ['drink', 1, 4000], ['kit', 1, 12000], ['medkit', 1, 40000]]],
+  ['방어구', [['helm2', 1, 25000], ['vest2', 1, 30000], ['helm3', 1, 70000], ['vest3', 1, 80000]]],
+  ['조준경', [['dot', 1, 6000], ['holo', 1, 6000], ['x2', 1, 10000], ['x4', 1, 25000], ['x6', 1, 35000], ['x8', 1, 50000]]],
+  ['부품', [['comp', 1, 20000], ['flash', 1, 10000], ['supp', 1, 35000], ['vgrip', 1, 12000], ['agrip', 1, 12000], ['extmag', 1, 18000], ['qdmag', 1, 12000], ['tstock', 1, 15000], ['cheek', 1, 15000]]],
+  ['총', [['ump45', 1, 30000], ['m416', 1, 45000], ['akm', 1, 45000], ['kar98', 1, 60000]]]
 ];
 function endingFor(s, shotLast) {
-  if (shotLast) return { t: '다시, 처음부터', p: ['그 사람은 나와 같은 얼굴이었다. 메고 있던 총은 방아쇠가 두 개였다.', '돈이 들어왔다. ₩100. 탄약 10발.', '"미안하다."', '눈을 떴더니 침대가 들판 한가운데 있었다.'] };
+  if (shotLast) return { t: '다시, 처음부터', p: ['그 사람은 나와 같은 얼굴이었다. 메고 있던 총은 방아쇠가 두 개였다.', '돈이 들어왔다. ₩10,000. 탄약 10발.', '"미안하다."', '눈을 떴더니 침대가 들판 한가운데 있었다.'] };
   if (!s.pal) return { t: '아침', p: ['그 사람은 나와 같은 얼굴이었다. 손은 비어 있었다.', '"다들 먼저 깨어났어. 이제 너만 일어나면 돼."', '"미안하다." 내가 말했다. "괜찮아." 그가 말했다.', '창밖이 밝다. 손가락 두 개가 아직 굽어 있었다.'] };
   return { t: '잠결', p: ['그 사람은 나와 같은 얼굴이었다. 손은 비어 있었다.', '"손을 흔들던 사람이 ' + s.pal + '명 있었어." 그가 말했다.', '"알아. 미안하다."', '눈을 떴다. 누구에게 한 말인지 한참 생각했다.'] };
 }
 // 새 게임마다 다른 섬. 출발점에서 목적지까지 마을이 징검다리처럼 놓여 파밍 길이 된다
 function shuffleMap(c, seed) {
-  const r = rnd(seed ^ c.seed * 7919), o = { ...c, seed: 1 + r() * 900 }; if (c.prop === 'boat') for (let k = 0; k < 400 && !(World.base(o.seed, ...c.goal) > 1 && World.base(o.seed, ...c.goal) < 2.2 && World.base(o.seed, 0, -178) < 5); k++) o.seed = 1 + r() * 900; if (c.survive) { const a = r() * 6.28, q = (x, z) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)]; o.villages = c.villages.map(([x, z, n]) => [...q(x, z), n]); return o; }
+  const r = rnd(seed ^ c.seed * 7919), o = { ...c, seed: 1 + r() * 900 }; if (c.prop === 'boat') for (let k = 0; k < 400 && !(World.base(o.seed, ...c.goal) > 1 && World.base(o.seed, ...c.goal) < 2.2 && World.base(o.seed, 0, -178) < 6); k++) o.seed = 1 + r() * 900; if (c.survive) { const a = r() * 6.28, q = (x, z) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)]; o.villages = c.villages.map(([x, z, n]) => [...q(x, z), n]); return o; }
   o.zones = c.zones.map(([q, t, sh]) => [q, Math.round(t * 1.7), sh]);   // 파밍할 시간
   const a = c.prop === 'boat' ? -Math.PI / 2 : r() * 6.28, b = a + Math.PI + (r() - .5) * 1.1, gd = Math.hypot(...c.goal); o.goal = c.prop === 'boat' ? c.goal : [Math.cos(a) * gd, Math.sin(a) * gd]; o.start = [Math.cos(b) * 188, Math.sin(b) * 188];
   const dx = o.goal[0] - o.start[0], dz = o.goal[1] - o.start[1], l = Math.hypot(dx, dz), v = []; let side = r() < .5 ? 1 : -1;

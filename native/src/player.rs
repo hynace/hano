@@ -27,8 +27,8 @@ pub struct Fire {
 }
 /// 총열과 탄창은 하나, 방아쇠는 둘
 pub const FIRE: [Fire; 2] = [
-    Fire { name: "뮤턴트 AR", dmg: 46.0, head: 2.3, v: 780.0, rpm: 620.0, rv: 0.0098, rh: 0.0042, hip: 0.022, snd: "ar" },
-    Fire { name: "뮤턴트 SR", dmg: 80.0, head: 2.6, v: 850.0, rpm: 50.0, rv: 0.05, rh: 0.008, hip: 0.05, snd: "sr" },
+    Fire { name: "뮤턴트 AR", dmg: 46.0, head: 2.3, v: 780.0, rpm: 620.0, rv: 0.019, rh: 0.0095, hip: 0.022, snd: "ar" },
+    Fire { name: "뮤턴트 SR", dmg: 80.0, head: 2.6, v: 850.0, rpm: 50.0, rv: 0.09, rh: 0.015, hip: 0.05, snd: "sr" },
 ];
 const MAG: u32 = 30;
 const RELOAD: f32 = 2.3;
@@ -526,10 +526,10 @@ fn shoot(m: &mut Me, land: &Land, gun: &Mutant, people: &Query<&Person>, fx: &Fx
     }
     c.spawn(Spark(mz));
     sfx.play(w.snd, 0.8);
-    let rs = stab * if m.k > 0.5 { 0.85 } else { 1.1 };
+    let rs = stab * if m.k > 0.5 { 0.9 } else { 1.1 } * if m.trig == 1 { 1.0 } else { 0.75 + (m.shots as f32 / 7.0).min(1.0) * 0.4 };
     m.kv += w.rv * rs;
     let q = m.r() - 0.5;
-    m.kh += ((m.shots as f32 * 0.9).sin() * 0.7 + q) * w.rh * rs;
+    m.kh += ((m.shots as f32 * 0.38 + 1.0).sin() * 0.8 + q * 1.3) * w.rh * rs;
     m.shots += 1;
     m.spread = (m.spread + 0.006).min(0.05);
     if m.trig == 1 {
