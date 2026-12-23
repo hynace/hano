@@ -1,18 +1,19 @@
-// 군인 모델. 걷고 뛰는 동작에 총 자세를 손 위치 계산(IK)으로 얹는다
-const TINT = [], tp = V3(), ts = V3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tq3 = new THREE.Quaternion(), UP = V3(0, 1, 0);
+// 사람 모델. 걷고 뛰는 동작에 총 자세를 손 위치 계산(IK)으로 얹는다
+const TINT = {}, tp = V3(), ts = V3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tq3 = new THREE.Quaternion(), UP = V3(0, 1, 0);
 const wpos = (b, o) => o.setFromMatrixPosition(b.matrixWorld);
 class Body {
-  constructor(color, rim = null) {
-    const src = MODEL.soldier; this.root = new THREE.Group(); this.g = THREE.SkeletonUtils.clone(src.scene); this.root.add(this.g); this.b = {};
-    let m = this.tint(color, rim);
-    this.g.traverse(o => { if (o.isBone) this.b[o.name.replace(/^mixamorig:?/, '')] = o; if (o.isMesh) { if (!m.m) { m.m = o.material.clone(); m.m.color.set(color); m.m.roughness = .82; if (rim) this.rim(m.m, rim); } o.material = m.m; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
-    this.mix = new THREE.AnimationMixer(this.g); this.a = {}; for (const n of ['Idle', 'Walk', 'Run']) { const a = this.a[n] = this.mix.clipAction(THREE.AnimationClip.findByName(src.animations, n)); a.play(); a.weight = n === 'Idle' ? 1 : 0; }
+  // who: 0은 나, 1~7은 섬에서 만나는 사람들
+  constructor(who, rim = null) {
+    const src = MODEL['p' + who]; this.root = new THREE.Group(); this.g = THREE.SkeletonUtils.clone(src); this.root.add(this.g); this.b = {}; this.who = who;
+    this.g.traverse(o => { if (o.isBone) this.b[o.name.replace(/^mixamorig:?/, '')] = o; if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } }); this.paint(rim);
+    this.mix = new THREE.AnimationMixer(this.g); this.a = {}; for (const n of ['Idle', 'Walk', 'Run']) { const a = this.a[n] = this.mix.clipAction(THREE.AnimationClip.findByName(src.userData.clips, n)); a.play(); a.weight = n === 'Idle' ? 1 : 0; }
     this.mix.update(Math.random() * 2); this.k = 0; this.cr = 0; this.pr = 0; this.leg = 0; this.sp = 0; this.roll = 0; this.lean = 0; this.fall = 0; this.lod = Math.random() * 4 | 0; this.phase = 0; this.gun = null; this.kick = 0;
   }
-  tint(c, r) { let m = TINT.find(t => t.c === c && t.r === r); if (!m) { m = { c, r, m: null }; TINT.push(m); } return m; }
+  // 사람과 테두리 색이 같으면 재질을 함께 쓴다
+  paint(rim) { let k = 0; this.g.traverse(o => { if (!o.isMesh) return; const id = this.who + '|' + k++ + '|' + rim; if (!TINT[id]) { const m = TINT[id] = (o.userData.m0 || o.material).clone(); m.side = m.alphaTest ? 2 : 0; if (rim && !m.alphaTest) this.rim(m, rim); } o.userData.m0 = o.userData.m0 || o.material; o.material = TINT[id]; }); }
   // 몸 가장자리를 밝혀서 풀숲이나 숲을 등져도 사람이 보이게 한다
-  rim(m, hex) { const u = { value: LC(hex) }; m.onBeforeCompile = s => { s.uniforms.rimC = u; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimC;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rimC * (.05 + pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 2.2));'); }; }
-  alert(color, hex) { const m = this.tint(color, hex); this.g.traverse(o => { if (!o.isMesh) return; if (!m.m) { m.m = o.material.clone(); this.rim(m.m, hex); } o.material = m.m; }); }
+  rim(m, hex) { const u = { value: LC(hex) }; m.onBeforeCompile = s => { s.uniforms.rimC = u; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimC;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rimC * (vUv.x > .6667 ? .3 : 1.) * (.05 + pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 2.2));'); }; }
+  alert(hex) { this.paint(hex); }
   setGun(gun) { if (this.gun) this.root.remove(this.gun); this.gun = gun; if (gun) this.root.add(gun); }
   // 월드 축 기준으로 뼈를 돌린다
   rot(b, axis, a) { if (Math.abs(a) < 1e-4) return; b.parent.matrixWorld.decompose(tp, tq, ts); tq2.setFromAxisAngle(axis, a); tq3.copy(tq).invert().multiply(tq2).multiply(tq); b.quaternion.premultiply(tq3); b.updateMatrixWorld(true); }
@@ -40,6 +41,7 @@ class Body {
       } else { const s = wpos(B.Spine2, V3()); g.matrixWorld.decompose(tp, tq, ts); const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-pr * 1.5, o.yaw, 0, 'YXZ')); G.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(1.35, 0, .0))).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .5, 1.57))); G.position.copy(s).add(V3(.02, -.02, .21).applyQuaternion(q)); }
     }
     if (mode === 'hang') { const c = o.pos.clone().add(V3(0, 2.05, 0)); this.ik(B.RightArm, B.RightForeArm, B.RightHand, c.clone().addScaledVector(Rt, .3), Rt); this.ik(B.LeftArm, B.LeftForeArm, B.LeftHand, c.clone().addScaledVector(Rt, -.3), Rt.clone().negate()); this.curl(B, 1.2); }
+    if (mode === 'punch') { const s = wpos(B.RightArm, V3()), l = wpos(B.LeftArm, V3()), out = V3(0, -.4, 0).addScaledVector(Rt, .6); this.ik(B.RightArm, B.RightForeArm, B.RightHand, s.addScaledVector(F, .56).addScaledVector(Rt, -.12), out); this.ik(B.LeftArm, B.LeftForeArm, B.LeftHand, l.addScaledVector(F, .26).add(V3(0, .02, 0)), out.addScaledVector(Rt, -1.2)); this.curl(B, 1.5); }
     if (mode === 'wave' || mode === 'wind') { const s = wpos(B.RightArm, V3()), w = mode === 'wave' ? Math.sin(performance.now() * .009) * .24 : -.05; this.ik(B.RightArm, B.RightForeArm, B.RightHand, s.addScaledVector(Rt, .14 + w).addScaledVector(F, mode === 'wave' ? .12 : -.08).add(V3(0, .5, 0)), Rt.clone().addScaledVector(F, .4)); if (mode === 'wind') this.curl(B, 1.2, 1); }
   }
   curl(B, a, only) { for (const s of only ? ['Right'] : ['Right', 'Left']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i < 4; i++) { const b = B[s + 'Hand' + f + i]; if (b) b.rotation.set(a * (i === 1 ? .75 : 1), 0, 0); } }

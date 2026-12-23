@@ -10,14 +10,14 @@ const World = {
   RIM: 212, N: 160, SIZE: 600, CELL: 16,
   build(ch, low) {
     this.dispose(); const g = this.group = new THREE.Group(), r = rnd(ch.seed); this.ch = ch; this.low = low;
-    this.solids = []; this.grid = new Map(); this.stamp = 0; this.loot = []; this.buck = {}; this.houses = []; this.trees = [];
+    this.solids = []; this.grid = new Map(); this.stamp = 0; this.loot = []; this.buck = {}; this.houses = []; this.doors = []; this.trees = [];
     this.goal = V3(ch.goal[0], 0, ch.goal[1]); this.start = V3(ch.start[0], 0, ch.start[1]);
     // 집터를 먼저 잡고 그 자리를 평평하게 만든다
     const pads = []; for (const [vx, vz, n] of ch.villages) for (let i = 0; i < n; i++) for (let k = 0; k < 60; k++) {
       const big = i === 2, two = !big && r() < .45, w = big ? 15 : 8.5 + r() * 2.5, d = big ? 10 : 7.5 + r() * 2, a = r() * 6.283, q = (n > 1 ? 9 + r() * 24 : 0), x = Math.round(vx + Math.cos(a) * q), z = Math.round(vz + Math.sin(a) * q);
       if (pads.some(p => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.z - z) < (p.d + d) / 2 + 4) || (ch.notes || []).some(t => Math.abs(t[0] - x) < w / 2 + 2 && Math.abs(t[1] - z) < d / 2 + 2)) continue; pads.push({ x, z, w, d, big, two }); break;
     }
-    const s = ch.seed, base = (x, z) => { const b = 7 + 4.6 * Math.sin(x * .017 + s) * Math.cos(z * .015 + s * .5) + 2.4 * Math.sin(x * .034 + z * .027 + s) + .5 * Math.sin(x * .11 + s) * Math.sin(z * .09); return lerp(Math.max(b, 1.6), -7, smooth(182, 246, Math.hypot(x, z))); };
+    const s = ch.seed, base = (x, z) => this.base(s, x, z);
     for (const p of pads) p.y = base(p.x, p.z);
     const road = [[ch.start[0], ch.start[1]], ...ch.villages.map(v => [v[0], v[1]]), ch.goal], N = this.N, C = this.SIZE / N; this.C = C; this.H = new Float32Array((N + 1) * (N + 1));
     this.roadD = (x, z) => { let m = 99; for (let i = 0; i < road.length - 1; i++) { const [ax, az] = road[i], [bx, bz] = road[i + 1], dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1), w = Math.sin(t * 9 + i) * 5 * Math.sin(t * 3.14); m = Math.min(m, Math.hypot(x - ax - dx * t + w, z - az - dz * t)); } return m; };
@@ -25,9 +25,10 @@ const World = {
     this.goal.y = this.h(this.goal.x, this.goal.z);
     this.sky(ch, g); this.ground(ch, g, pads); this.water(ch, g);
     for (const p of pads) this.house(p, r);
-    this.scatter(ch, g, r, pads); this[ch.prop](this.goal.x, this.goal.z); if (ch.seed === 11) this.bed(this.start.x + 3, this.start.z + 1.5);
+    this.scatter(ch, g, r, pads); this[ch.prop](this.goal.x, this.goal.z); if (ch.bed) this.bed(this.start.x + 3, this.start.z + 1.5);
     this.flush(g); this.grassInit(ch, g); this.drawMap(pads); return g;
   },
+  base(s, x, z) { const b = 7 + 4.6 * Math.sin(x * .017 + s) * Math.cos(z * .015 + s * .5) + 2.4 * Math.sin(x * .034 + z * .027 + s) + .5 * Math.sin(x * .11 + s) * Math.sin(z * .09); return lerp(Math.max(b, 1.6), -7, smooth(182, 246, Math.hypot(x, z))); },
   dispose() { if (!this.group) return; this.group.parent && this.group.parent.remove(this.group); this.group.traverse(o => { if (o.geometry && !o.geometry.userData.keep) o.geometry.dispose(); if (o.material && o.material.userData.own) o.material.dispose(); }); this.group = null; },
   h(x, z) { const N = this.N, u = clamp((x + this.SIZE / 2) / this.C, 0, N - .001), v = clamp((z + this.SIZE / 2) / this.C, 0, N - .001), i = u | 0, j = v | 0, a = u - i, b = v - j, H = this.H, k = j * (N + 1) + i; const p = H[k], q = H[k + 1], s = H[k + N + 1], t = H[k + N + 2]; return a + b < 1 ? p + (q - p) * a + (s - p) * b : t + (s - t) * (1 - a) + (q - t) * (1 - b); },
 
@@ -69,12 +70,13 @@ const World = {
     const { x, z, w, d, big, two } = p, y = p.y + .18, x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, H = big ? 4.4 : 2.9, ext = big ? 'iron' : ['plaster', 'brick', 'plasterB', 'conc'][r() * 4 | 0]; this.houses.push(p);
     this.block('conc', x0 - .25, y - 1.6, z0 - .25, x1 + .25, y - .04, z1 + .25); this.block(big ? 'conc' : 'wood', x0, y - .04, z0, x1, y, z1);
     const win = (a, b, n) => { const o = []; for (let i = 0; i < n; i++) { const c = lerp(a, b, (i + .5) / n); o.push({ a: c - .55, b: c + .55, lo: 1, hi: 2.15 }); } return o; }, door = c => ({ a: c - (big ? 1.6 : .55), b: c + (big ? 1.6 : .55), lo: 0, hi: big ? 3.2 : 2.2 });
-    const side = r() < .5, dA = lerp(x0, x1, .3 + r() * .4);
+    const side = r() < .5, px = x0 + w * .6, d0 = lerp(x0, x1, .3 + r() * .4), dA = big ? x : Math.abs(d0 - px) < 1.15 ? px + (d0 < px ? -1.15 : 1.15) : d0, dB = big ? x + 1 : (px + x1) / 2;   // 문은 칸막이와 겹치지 않게
+    this.doors.push([dA, y, z1]); if (big || side) this.doors.push([dB, y, z0]);
     for (let f = 0; f < (two ? 2 : 1); f++) {
-      const Y = y + f * H; const fr = f ? win(x0, x1, 3) : big ? [door(x)] : [door(dA), ...win(x0, x1, 3).filter(o => Math.abs((o.a + o.b) / 2 - dA) > 1.3)], bk = f || !side && !big ? win(x0, x1, 2) : [door(x + 1), ...(big ? [] : win(x0, x1, 3).filter(o => Math.abs((o.a + o.b) / 2 - x - 1) > 1.3))];
+      const Y = y + f * H; const fr = f ? win(x0, x1, 3) : big ? [door(x)] : [door(dA), ...win(x0, x1, 3).filter(o => Math.abs((o.a + o.b) / 2 - dA) > 1.3)], bk = f || !side && !big ? win(x0, x1, 2) : [door(dB), ...(big ? [] : win(x0, x1, 3).filter(o => Math.abs((o.a + o.b) / 2 - dB) > 1.3))];
       this.wall(1, z1, x0, x1, Y, H, ext, fr); this.wall(1, z0, x0, x1, Y, H, ext, bk); this.wall(0, x0, z0, z1, Y, H, ext, win(z0, z1, big ? 3 : 2)); this.wall(0, x1, z0, z1, Y, H, ext, win(z0, z1, big ? 3 : 2));
-      if (!big) { const px = x0 + w * .58; this.wall(0, px, z0, z1, Y, H, 'plaster', [{ a: z + .2, b: z + 1.3, lo: 0, hi: 2.2 }]); }
-      for (let k = 0; k < (big ? 5 : 3); k++) this.loot.push([lerp(x0 + 1, x1 - 1, r()), Y, lerp(z0 + 1, z1 - 1, r())]);
+      if (!big) { if (!f) this.doors.push([px, y, z + .75, 1]); this.wall(0, px, z0, z1, Y, H, 'plaster', [{ a: z + .2, b: z + 1.3, lo: 0, hi: 2.2 }]); }
+      for (let k = 0; k < (big ? 5 : 3); k++) { let lx = lerp(x0 + (two ? 1.75 : 1), x1 - 1, r()); if (!big && Math.abs(lx - px) < .5) lx = px + .6; this.loot.push([lx, Y, lerp(z0 + 1, z1 - 1, r())]); }
     }
     const top = y + H * (two ? 2 : 1);
     if (two) {   // 계단과 뚫린 2층 바닥
@@ -97,7 +99,7 @@ const World = {
     const spot = (rad, min, max, off = 0, road = 3) => { for (let k = 0; k < 40; k++) { const a = r() * 6.283, d = min + Math.sqrt(r()) * (max - min), x = Math.cos(a) * d, z = Math.sin(a) * d; if (this.h(x, z) < 2.2 || pd(x, z) < rad + off || this.roadD(x, z) < road || keep.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + rad) || used.some(q => Math.abs(q[0] - x) < rad + q[2] && Math.hypot(q[0] - x, q[1] - z) < rad + q[2])) continue; used.push([x, z, rad]); return [x, z]; } return null; };
     const L = { crate: [], milbox: [], woodbox: [], barrel: [], barrier: [], rock: [], jerry: [] }, box = (x, y, z, hx, hy, hz) => this.solid({ x0: x - hx, x1: x + hx, y0: y - .5, y1: y + hy, z0: z - hz, z1: z + hz });
     for (const p of pads) {   // 집 주변의 엄폐물
-      for (let k = 0; k < 3; k++) { const s = r() * 4 | 0, u = r() - .5, x = p.x + (s < 2 ? u * p.w : (s === 2 ? 1 : -1) * (p.w / 2 + 1.5)), z = p.z + (s > 1 ? u * p.d : (s ? 1 : -1) * (p.d / 2 + 2.1)), y = this.h(x, z); if (keep.some(q => Math.hypot(q[0] - x, q[1] - z) < 3) || pads.some(q => q !== p && Math.abs(q.x - x) < q.w / 2 + 1 && Math.abs(q.z - z) < q.d / 2 + 1)) continue; const t = r();
+      for (let k = 0; k < 3; k++) { const s = r() * 4 | 0, u = r() - .5, x = p.x + (s < 2 ? u * p.w : (s === 2 ? 1 : -1) * (p.w / 2 + 1.5)), z = p.z + (s > 1 ? u * p.d : (s ? 1 : -1) * (p.d / 2 + 2.1)), y = this.h(x, z); if (keep.some(q => Math.hypot(q[0] - x, q[1] - z) < 3) || this.doors.some(q => Math.abs(q[0] - x) < 2.4 && Math.abs(q[2] - z) < 3.4) || pads.some(q => q !== p && Math.abs(q.x - x) < q.w / 2 + 1 && Math.abs(q.z - z) < q.d / 2 + 1)) continue; const t = r();
         if (t < .4) { L.barrel.push({ x, y, z, ry: r() * 6, s: 1.1 }); this.solid({ x, z, r: .32, y0: y, y1: y + .95 }); if (r() < .6) { L.barrel.push({ x: x + .7, y: this.h(x + .7, z + .2), z: z + .2, ry: r() * 6, s: 1.1 }); this.solid({ x: x + .7, z: z + .2, r: .32, y0: y, y1: y + .95 }); } }
         else if (t < .7) { const q = 1.5; L.woodbox.push({ x, y, z, s: q }); box(x, y, z, .4, .67, .87); if (r() < .7) { L.woodbox.push({ x: x + .02, y: y + .67, z: z + .1, s: q }); box(x, y + .67, z + .1, .4, .67, .87); } }
         else { L.milbox.push({ x, y, z, s: 1.3 }); box(x, y, z, .8, .58, .34); L.jerry.push({ x: x + 1.1, y: this.h(x + 1.1, z), z, ry: r() * 6 }); } }
