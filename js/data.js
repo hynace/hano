@@ -20,6 +20,12 @@ const ITEMS = {
   bandage: { name: '붕대', n: 3 }, kit: { name: '구급상자', n: 1 }, medkit: { name: '의료용 키트', n: 1 }, drink: { name: '에너지 드링크', n: 1 }, nade: { name: '수류탄', n: 1 },
   helm1: { name: '헬멧 (1레벨)' }, helm2: { name: '헬멧 (2레벨)' }, helm3: { name: '헬멧 (3레벨)' }, vest1: { name: '방탄조끼 (1레벨)' }, vest2: { name: '방탄조끼 (2레벨)' }, vest3: { name: '방탄조끼 (3레벨)' }
 };
+// 난이도: 받는 피해, 적 조준 오차, 첫 발까지 늦춤(초), 알아채는 거리, 총소리가 들리는 거리, 동시에 쏘는 적 수
+const DIFF = {
+  easy: { name: '쉬움', dmg: .12, err: 1.7, wait: 1.6, range: .75, hear: 30, guns: 2 },
+  normal: { name: '보통', dmg: .18, err: 1.3, wait: .9, range: 1, hear: 45, guns: 3 },
+  hard: { name: '어려움', dmg: .29, err: 1, wait: 0, range: 1.6, hear: 90, guns: 99 }
+};
 const ARMOR = [0, .3, .4, .55];
 const LOOT = [['5.56', 14], ['7.62', 26], ['.45', 6], ['bandage', 12], ['kit', 6], ['medkit', 1], ['drink', 8], ['nade', 6], ['helm1', 5], ['helm2', 4], ['vest1', 5], ['vest2', 4], ['dot', 5], ['holo', 4], ['x2', 4], ['x4', 4], ['x6', 3], ['m416', 5], ['akm', 5], ['ump45', 4], ['kar98', 3], ['helm3', 1], ['vest3', 1], ['x8', 1]];
 

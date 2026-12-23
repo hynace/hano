@@ -52,7 +52,10 @@ button.q{background:#e8e6dfe6}button.q:hover{background:#fff}button:disabled{opa
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,#8c0f0800 45%,#8c0f08d0)}
 #dir{position:absolute;left:50%;top:50%;opacity:0}#dir i{position:absolute;left:-40px;top:-136px;width:80px;height:12px;border-radius:50% 50% 0 0/100% 100% 0 0;background:#e0301f}
 #goal{position:absolute;left:0;top:0;font-size:14px;font-weight:900;text-align:center;white-space:nowrap}#goal:before{content:'';display:block;width:10px;height:10px;margin:0 auto 3px;background:var(--gold);transform:rotate(45deg);box-shadow:0 0 0 2px #0009}
-.bub{position:absolute;left:0;top:0;font-size:15px;font-weight:700;white-space:nowrap;text-shadow:0 0 4px #000,0 1px 3px #000}
+.bub{padding-bottom:32px;position:absolute;left:0;top:0;font-size:15px;font-weight:700;white-space:nowrap;text-shadow:0 0 4px #000,0 1px 3px #000}
+#foes>div{position:absolute;left:0;top:0;text-align:center;font-size:13px;font-weight:900;white-space:nowrap;color:var(--mc)}
+#foes>div:before{content:'';display:block;width:18px;height:13px;margin:0 auto 1px;background:var(--mc);clip-path:polygon(0 0,100% 0,50% 100%);filter:drop-shadow(0 0 1px #000)}
+#foes .q{--mc:#ffd23a}#foes .a{--mc:#ff4a38}#foes .f{--mc:#6fe08a}#foes .off:before{width:34px;height:22px;clip-path:polygon(50% 0,100% 100%,50% 68%,0 100%)}
 #cast{position:absolute;left:50%;top:50%;width:60px;margin:46px -30px;text-align:center;font-size:14px;font-weight:700;opacity:0}#cast circle{fill:#0006;stroke:#fff4;stroke-width:4}#cast #castr{fill:none;stroke:#fff;stroke-dasharray:163.4;transform:rotate(-90deg);transform-origin:center}#cast span{white-space:nowrap;position:absolute;left:50%;top:64px;transform:translateX(-50%)}
 #scope{position:fixed;inset:0;z-index:2;pointer-events:none;background:radial-gradient(circle at 50% 50%,#0000 0 40vmin,#000a 41.2vmin,#050606 42.4vmin,#17191a 44vmin,#050606 46vmin)}
 #ret{position:absolute;left:50%;top:50%;width:84vmin;height:84vmin;transform:translate(-50%,-50%);stroke:#0b0b0b;fill:#0b0b0b}

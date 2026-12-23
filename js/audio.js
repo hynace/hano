@@ -29,6 +29,7 @@ const Snd = {
   reload(t) { this.tick(1800, .5); this.tick(2600, .4, t * .3); this.tick(1500, .6, t * .62); this.tick(3000, .5, t * .85); this.tick(2200, .5, t * .92); },
   bolt() { this.tick(2400, .5, .3); this.tick(1700, .5, .5); this.tick(2600, .5, .72); },
   swap() { this.tick(1300, .5); this.tick(2700, .4, .12); },
+  spot(pan) { if (!this.ctx) return; const t = this.ctx.currentTime, b = this.bus(pan, 0, .1); this.osc(b, t, 'square', 740, 740, .07, .1); this.osc(b, t + .09, 'square', 1110, 1110, .13, .1); },
   hit(h) { if (!this.ctx) return; const t = this.ctx.currentTime; this.nz(this.out, t, 'bandpass', h ? 3400 : 1100, h ? 1800 : 500, .07, .6, 1.5); if (h) this.osc(this.out, t, 'triangle', 2300, 1500, .12, .16); },
   hurt() { if (!this.ctx) return; const t = this.ctx.currentTime; this.nz(this.out, t, 'lowpass', 900, 120, .16, .8); this.osc(this.out, t, 'sine', 120, 50, .18, .5); },
   money() { if (!this.ctx) return; const t = this.ctx.currentTime; this.osc(this.out, t + .25, 'triangle', 1180, 1180, .16, .07); this.osc(this.out, t + .33, 'triangle', 1570, 1570, .3, .07); },

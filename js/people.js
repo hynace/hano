@@ -2,13 +2,17 @@
 const TINT = [], tp = V3(), ts = V3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tq3 = new THREE.Quaternion(), UP = V3(0, 1, 0);
 const wpos = (b, o) => o.setFromMatrixPosition(b.matrixWorld);
 class Body {
-  constructor(color) {
+  constructor(color, rim = null) {
     const src = MODEL.soldier; this.root = new THREE.Group(); this.g = THREE.SkeletonUtils.clone(src.scene); this.root.add(this.g); this.b = {};
-    let m = TINT.find(t => t.c === color); if (!m) { m = { c: color, m: null }; TINT.push(m); }
-    this.g.traverse(o => { if (o.isBone) this.b[o.name.replace(/^mixamorig:?/, '')] = o; if (o.isMesh) { if (!m.m) { m.m = o.material.clone(); m.m.color.set(color); m.m.roughness = .82; } o.material = m.m; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+    let m = this.tint(color, rim);
+    this.g.traverse(o => { if (o.isBone) this.b[o.name.replace(/^mixamorig:?/, '')] = o; if (o.isMesh) { if (!m.m) { m.m = o.material.clone(); m.m.color.set(color); m.m.roughness = .82; if (rim) this.rim(m.m, rim); } o.material = m.m; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
     this.mix = new THREE.AnimationMixer(this.g); this.a = {}; for (const n of ['Idle', 'Walk', 'Run']) { const a = this.a[n] = this.mix.clipAction(THREE.AnimationClip.findByName(src.animations, n)); a.play(); a.weight = n === 'Idle' ? 1 : 0; }
     this.mix.update(Math.random() * 2); this.k = 0; this.cr = 0; this.pr = 0; this.leg = 0; this.sp = 0; this.roll = 0; this.lean = 0; this.fall = 0; this.lod = Math.random() * 4 | 0; this.phase = 0; this.gun = null; this.kick = 0;
   }
+  tint(c, r) { let m = TINT.find(t => t.c === c && t.r === r); if (!m) { m = { c, r, m: null }; TINT.push(m); } return m; }
+  // 몸 가장자리를 밝혀서 풀숲이나 숲을 등져도 사람이 보이게 한다
+  rim(m, hex) { const u = { value: LC(hex) }; m.onBeforeCompile = s => { s.uniforms.rimC = u; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimC;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rimC * (.05 + pow(1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), 2.2));'); }; }
+  alert(color, hex) { const m = this.tint(color, hex); this.g.traverse(o => { if (!o.isMesh) return; if (!m.m) { m.m = o.material.clone(); this.rim(m.m, hex); } o.material = m.m; }); }
   setGun(gun) { if (this.gun) this.root.remove(this.gun); this.gun = gun; if (gun) this.root.add(gun); }
   // 월드 축 기준으로 뼈를 돌린다
   rot(b, axis, a) { if (Math.abs(a) < 1e-4) return; b.parent.matrixWorld.decompose(tp, tq, ts); tq2.setFromAxisAngle(axis, a); tq3.copy(tq).invert().multiply(tq2).multiply(tq); b.quaternion.premultiply(tq3); b.updateMatrixWorld(true); }
